@@ -2,7 +2,7 @@
 #include <limits.h>
 #include <pebble.h>
 
-enum { OP_LIST = 1, OP_HISTORY, OP_SEND, OP_READ };
+enum { OP_LIST = 1, OP_HISTORY, OP_SEND, OP_READ, OP_WAKE };
 enum { PAGE_SIZE = 8, CURSOR_SIZE = 193, DRAFT_SIZE = 701, TIMEOUT_MS = 35000 };
 typedef enum { HOME, LIST, HISTORY, READER, ACTIONS, REVIEW, WAITING, ERROR } Screen;
 typedef enum { WRITE, REVIEW_DRAFT, REFRESH, OLDER, LATEST } Action;
@@ -28,6 +28,7 @@ static int s_kind, s_choice, s_list_choice, s_count, s_expected, s_received;
 static int s_pending, s_last_op, s_scroll, s_max_scroll;
 static uint32_t s_request;
 static int s_turn;
+static bool s_warming, s_open_after_wake;
 static char s_reader[901], s_reader_cursor[20], s_reader_next[20], s_reader_prev[20];
 static bool s_voice_open, s_check_send, s_readable, s_messaging, s_sent, s_reader_at_bottom;
 static char s_id[137], s_title[121], s_status[65], s_draft[DRAFT_SIZE], s_notice[280];
@@ -107,6 +108,16 @@ static void request(int op) {
     return;
   }
   show(WAITING);
+}
+
+static void warm_companion(void) {
+  DictionaryIterator *out;
+  if (!s_messaging || app_message_outbox_begin(&out) != APP_MSG_OK) return;
+  if (!s_request) ++s_request;
+  if (dict_write_uint32(out, MESSAGE_KEY_Req, s_request) != DICT_OK ||
+      dict_write_uint8(out, MESSAGE_KEY_Op, OP_WAKE) != DICT_OK) return;
+  s_warming = app_message_outbox_send() == APP_MSG_OK;
+  layer_mark_dirty(s_footer);
 }
 
 static void refresh_sent_conversation(void *unused) {
@@ -230,9 +241,27 @@ static void inbox(DictionaryIterator *in, void *unused) {
   }
 }
 
+static void finish_wake(DictionaryIterator *out) {
+  if (!s_warming || !out || number(out, MESSAGE_KEY_Op, -1) != OP_WAKE) return;
+  s_warming = false;
+  if (s_open_after_wake) {
+    s_open_after_wake = false;
+    request(OP_LIST);
+  } else {
+    layer_mark_dirty(s_footer);
+  }
+}
+
+static void outbox_sent(DictionaryIterator *out, void *unused) {
+  finish_wake(out);
+}
+
 static void outbox_failed(DictionaryIterator *out, AppMessageResult reason, void *unused) {
-  if (s_pending && out && (uint32_t)number(out, MESSAGE_KEY_Req, -1) == s_request)
+  if (s_warming) {
+    finish_wake(out);
+  } else if (s_pending && out && (uint32_t)number(out, MESSAGE_KEY_Req, -1) == s_request) {
     fail("The companion could not receive the request.");
+  }
 }
 
 static int actions(Action *items) {
@@ -486,7 +515,7 @@ static void draw_footer(Layer *layer, GContext *ctx) {
                      s_screen == REVIEW ? "Select send    Back actions" :
                      s_screen == WAITING ? "Back cancel view" :
                      s_screen == ERROR ? (s_last_op == OP_SEND ? "Select check history" : "Select retry") :
-                     "Up/down choose    Select open";
+                     s_warming ? "Connecting  ·  Select open" : "Up/down choose    Select open";
   const char *tag = s_screen == HISTORY ? s_status : s_screen == READER ? s_rows[s_turn].title : "";
   const int tag_width = *tag ? 94 : 0;
   line(ctx, hint, label_font(), GRect(10, 4, bounds.size.w - 20 - tag_width, bounds.size.h - 4));
@@ -536,7 +565,8 @@ static void select_click(ClickRecognizerRef recognizer, void *unused) {
       s_kind = s_choice;
       s_list_cursor[0] = 0;
       s_list_choice = 0;
-      request(OP_LIST);
+      if (s_warming) s_open_after_wake = true;
+      else request(OP_LIST);
       break;
     case LIST:
       if (s_choice >= s_count) {
@@ -634,6 +664,11 @@ static void back_click(ClickRecognizerRef recognizer, void *unused) {
 
 static void move_click(ClickRecognizerRef recognizer, void *context) {
   int delta = click_recognizer_get_button_id(recognizer) == BUTTON_ID_UP ? -1 : 1;
+  if (s_screen == HISTORY && delta < 0 && s_choice == 0 && *s_next) {
+    strcpy(s_history_cursor, s_next);
+    request(OP_HISTORY);
+    return;
+  }
   if (s_screen == READER) {
     const char *page = delta < 0 && s_scroll == 0 ? s_reader_prev :
                        delta > 0 && s_scroll == s_max_scroll ? s_reader_next : "";
@@ -701,9 +736,11 @@ int main(void) {
   window_set_click_config_provider(s_window, clicks);
   app_message_register_inbox_received(inbox);
   app_message_register_outbox_failed(outbox_failed);
+  app_message_register_outbox_sent(outbox_sent);
   s_messaging = app_message_open(1600, 1300) == APP_MSG_OK;
   window_stack_push(s_window, true);
   keyboard_input_subscribe(keyboard_input);
+  warm_companion();
   app_event_loop();
   keyboard_input_subscribe(NULL);
   clear_pending();

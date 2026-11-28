@@ -1,7 +1,7 @@
 {
   "name": "claude",
   "author": "Core Devices",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "private": true,
   "scripts": {
     "test": "node --test test/*.test.js"
@@ -75,7 +75,7 @@
       "actions": [
         {
           "name": "send_to_agent",
-          "description": "Send a message to one of the user's Claude chats: a regular Claude conversation or a Claude Code session. chat_id is an instanceId from agent/chats, a nickname, or part of a title, to send there; \"new task\" starts a new Claude Code session on the environment chosen in settings, with the message as its first prompt; \"new\" starts a new regular Claude chat; omit it to follow settings (a new Claude chat or the default chat). When the user names a chat or session (\"tell the chat app session to ...\"), put that name in chat_id and only the request in message. Returns a receipt, not Claude's answer. Do not automatically retry an uncertain delivery or conflict. When Claude Duet is selected in settings, omitted chat_id sends to its main conversation; \"duet\" or \"duet:main\" also targets it. Duet must be selected in settings before use.",
+          "description": "Send a message to one of the user's Claude chats: a regular Claude conversation or a Claude Code session. chat_id is an instanceId from agent/chats, a nickname, or part of a title, to send there; \"new task\" starts a new Claude Code session on the environment chosen in settings, with the message as its first prompt; \"new\" starts a new regular Claude chat; omit it to follow settings (a new Claude chat or the default chat). Returns a receipt, not Claude's answer. Do not automatically retry an uncertain delivery or conflict. When Claude Duet is selected in settings, omitted chat_id sends to its main conversation; \"duet\" or \"duet:main\" also targets it. Duet must be selected in settings before use.",
           "parameters": {
             "type": "object",
             "properties": {

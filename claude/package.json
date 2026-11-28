@@ -1,7 +1,7 @@
 {
   "name": "claude",
   "author": "Core Devices",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "private": true,
   "scripts": {
     "test": "node --test test/*.test.js"
@@ -23,6 +23,10 @@
         },
         "reason": "To send your messages to Claude",
         "required": true
+      },
+      {
+        "name": "WatchMicrophone",
+        "reason": "Dictate replies to Claude"
       }
     ],
     "plugin": {
@@ -100,10 +104,98 @@
           "destructive": false,
           "requiresConfirmation": false,
           "callerPermissions": []
+        },
+        {
+          "name": "read_conversations",
+          "description": "List Claude chats or Code sessions, or read a conversation.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "chat",
+                  "code"
+                ]
+              },
+              "session_id": {
+                "type": "string"
+              },
+              "cursor": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false
+          },
+          "callerPermissions": [
+            "ClaudeHistory"
+          ]
+        },
+        {
+          "name": "reply_to_conversation",
+          "description": "Send a confirmed reply to an exact Claude conversation.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "session_id": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 800
+              }
+            },
+            "required": [
+              "session_id",
+              "message"
+            ],
+            "additionalProperties": false
+          },
+          "callerPermissions": [
+            "ClaudeReply"
+          ]
+        }
+      ],
+      "definesPermissions": [
+        {
+          "name": "ClaudeHistory",
+          "kind": "read",
+          "label": "Read your Claude chats and Code sessions"
+        },
+        {
+          "name": "ClaudeReply",
+          "kind": "write",
+          "label": "Reply in your Claude chats and Code sessions"
         }
       ]
     },
     "configPage": "src/config.html",
-    "projectType": "plugin"
+    "manifestVersion": 2,
+    "targetPlatforms": [
+      "blinix"
+    ],
+    "resources": {
+      "media": []
+    },
+    "watchapp": {
+      "watchface": false
+    },
+    "messageKeys": [
+      "Req",
+      "Op",
+      "Kind",
+      "Id",
+      "Cursor",
+      "Text",
+      "Title",
+      "State",
+      "Index",
+      "Total",
+      "Next",
+      "Prev"
+    ]
   }
 }

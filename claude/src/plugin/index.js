@@ -327,6 +327,66 @@ function createService(storage, fetch, now) {
     if (!data || (ref.kind === 'chat' ? data.uuid : data.id) !== ref.id) throw unavailable();
     return data;
   }
+  function visibleText(content, includeTools = true) {
+    if (typeof content === 'string') return content;
+    if (!Array.isArray(content)) return '';
+    return content.map(function (block) {
+      if (!block) return '';
+      if (block.type === 'text' && typeof block.text === 'string') return block.text;
+      if (includeTools && block.type === 'tool_use' && typeof block.name === 'string') return '[Tool: ' + block.name + ']';
+      if (includeTools && block.type === 'tool_result') return block.is_error ? '[Tool failed]' : '[Tool finished]';
+      return '';
+    }).filter(Boolean).join('\n');
+  }
+
+  async function history(args) {
+    var state = await required(), ref = sessionRef(args.session_id);
+    orgPath(state);
+    if (ref.kind !== 'code' && ref.kind !== 'chat') throw invalid('Choose a chat or Code session.');
+    var data = await detail(state, ref), messages = [], next = null;
+    if (ref.kind === 'chat') {
+      var rows = Array.isArray(data.chat_messages) && data.chat_messages.length === 0 ? [] : chatBranch(data).messages;
+      rows.forEach(function (row) {
+        var structured = visibleText(row.content);
+        var body = structured || row.text;
+        var plain = structured ? visibleText(row.content, false) : row.text;
+        if (typeof body === 'string' && body) messages.push({id: row.uuid,
+          role: plain ? row.sender : 'tool', text: body, preview: plain || ''});
+      });
+    } else {
+      var page = await json(state, '/v1/code/sessions/' + ref.id + '/events?limit=40&sort_order=desc' + cursorParam(args.cursor));
+      if (!page || !Array.isArray(page.data)) throw unavailable();
+      next = page.next_cursor || null;
+      if (next !== null && typeof next !== 'string') throw unavailable();
+      page.data.slice().reverse().forEach(function (event) {
+        var payload = event && event.payload;
+        if (!payload) return;
+        var role = payload.type, body = '', preview = '';
+        if ((role === 'user' || role === 'assistant') && payload.message) {
+          body = visibleText(payload.message.content);
+          preview = visibleText(payload.message.content, false);
+          if (body && !preview) role = 'tool';
+        }
+        else if (role === 'result' && typeof payload.result === 'string') body = payload.result;
+        else if (role === 'system' && typeof payload.subtype === 'string') body = payload.subtype;
+        if (body) messages.push({id: String(event.id || event.event_id || event.sequence_num || payload.uuid || ''),
+          role: role, text: body, preview: preview});
+      });
+    }
+    return {title: data.title || data.name || 'Untitled', messages: messages, next_cursor: next,
+      status: ref.kind === 'code' ? [data.session_status || data.status, data.connection_status].filter(Boolean).join(' / ') :
+        data.is_streaming ? 'Replying' : 'Chat'};
+  }
+
+  async function deckSend(args) {
+    if (typeof args.message !== 'string' || !args.message.trim() || args.message.length > 16000) throw invalid('Enter 1 to 16,000 characters.');
+    var state = await required(), ref = sessionRef(args.session_id);
+    orgPath(state);
+    if (ref.kind !== 'code' && ref.kind !== 'chat') throw invalid('Choose a chat or Code session.');
+    if (sending) throw invalid('A message is already being sent.');
+    sending = true;
+    try { return await send(state, ref, args.message); } finally { sending = false; }
+  }
   async function config(message) {
     switch (message && message.type) {
       case 'status': return status(await load());
@@ -547,9 +607,12 @@ function createService(storage, fetch, now) {
       }
       await postCodeEvent(state, ref.id, id, text);
     } else {
-      var branch = chatBranch(data), leaf = branch.messages[branch.messages.length - 1];
-      if (leaf.sender !== 'assistant' || data.is_streaming) throw invalid('Wait for Claude to finish the current reply before sending.');
-      id = await completeChat(state, ref.id, data, branch.leaf, text);
+      var empty = Array.isArray(data.chat_messages) && data.chat_messages.length === 0;
+      var branch = empty ? null : chatBranch(data);
+      if (data.is_streaming || (branch && branch.messages[branch.messages.length - 1].sender !== 'assistant')) {
+        throw invalid('Wait for Claude to finish the current reply before sending.');
+      }
+      id = await completeChat(state, ref.id, data, branch ? branch.leaf : ROOT_MESSAGE, text);
     }
     var title = (ref.kind === 'chat' ? data.name : data.title) || 'Untitled';
     return { text: 'Message submitted to Claude: ' + title + '.',
@@ -604,6 +667,16 @@ function createService(storage, fetch, now) {
   }
   async function action(request) {
     var args = request && request.args || {};
+    if (request && request.action === 'read_conversations') {
+      if (!['chat', 'code'].includes(args.kind)) throw invalid('Choose chat or code.');
+      if (args.session_id && sessionRef(args.session_id).kind !== args.kind) throw invalid('Invalid conversation.');
+      var page = args.session_id ? await history(args) : await list(await required(), args);
+      return {semanticResult: JSON.stringify(page)};
+    }
+    if (request && request.action === 'reply_to_conversation') {
+      if (typeof args.message !== 'string' || args.message.length > 800) throw invalid('Reply is too long.');
+      return deckSend(args);
+    }
     if (!request || request.action !== 'send_to_agent') throw invalid('Unknown action.');
     if (typeof args.message !== 'string' || !args.message.trim() || args.message.length > 16000) {
       throw invalid('Provide a message between 1 and 16,000 characters.');
@@ -650,7 +723,7 @@ function createService(storage, fetch, now) {
       } };
     }) };
   }
-  return { config: config, action: action, source: source };
+  return { config: config, action: action, source: source, history: history, deckSend: deckSend };
 }
 function safeError(error) {
   console.error('Claude request failed: ' + (error && error.code ? error.code + ': ' + error.message : error && error.name || error));
@@ -668,18 +741,22 @@ function withBlockedHost(error, safe) {
   if (!blocked) return safe;
   return { code: safe.code, message: blockedMessage(blocked) + (/do not automatically retry/.test(safe.message) ? ' ' + safe.message : '') };
 }
-var service = createService(Pebble.secureStorage, fetch, Date.now);
-Pebble.registerActionHandler(function (request, response) {
-  service.action(request).then(response.ok, function (error) { var e = withBlockedHost(error, safeError(error)); response.error(e.code, e.message); });
-});
-Pebble.registerSourceHandler(function (request, response) {
-  service.source(request).then(response.data, function (error) { var e = withBlockedHost(error, safeError(error)); response.error(e.code, e.message); });
-});
-Pebble.registerConfigHandler(function (message, respond) {
-  if (message && message.type === 'reach') {
-    Promise.resolve().then(function () { return checkReach(localStorage, fetch); })
-      .catch(function () { return null; }).then(function (blocked) { respond({ blocked: blocked }); });
-    return;
-  }
-  service.config(message).then(respond, function (error) { respond({ error: safeError(error).message }); });
-});
+if (typeof Pebble === 'undefined' && typeof module !== 'undefined') {
+  module.exports = {createService: createService};
+} else {
+  var service = createService(Pebble.secureStorage, fetch, Date.now);
+  Pebble.registerActionHandler(function (request, response) {
+    service.action(request).then(response.ok, function (error) { var e = withBlockedHost(error, safeError(error)); response.error(e.code, e.message); });
+  });
+  Pebble.registerSourceHandler(function (request, response) {
+    service.source(request).then(response.data, function (error) { var e = withBlockedHost(error, safeError(error)); response.error(e.code, e.message); });
+  });
+  Pebble.registerConfigHandler(function (message, respond) {
+    if (message && message.type === 'reach') {
+      Promise.resolve().then(function () { return checkReach(localStorage, fetch); })
+        .catch(function () { return null; }).then(function (blocked) { respond({ blocked: blocked }); });
+      return;
+    }
+    service.config(message).then(respond, function (error) { respond({ error: safeError(error).message }); });
+  });
+}

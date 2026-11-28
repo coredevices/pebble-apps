@@ -3,7 +3,7 @@
 #include <pebble.h>
 
 enum { OP_LIST = 1, OP_HISTORY, OP_SEND, OP_READ, OP_WAKE };
-enum { PAGE_SIZE = 8, CURSOR_SIZE = 193, DRAFT_SIZE = 701, TIMEOUT_MS = 35000 };
+enum { PAGE_SIZE = 8, CURSOR_SIZE = 193, DRAFT_SIZE = 701, TIMEOUT_MS = 35000, REFRESH_MS = 10000 };
 typedef enum { HOME, LIST, HISTORY, READER, ACTIONS, REVIEW, WAITING, ERROR } Screen;
 typedef enum { WRITE, REVIEW_DRAFT, REFRESH, OLDER, LATEST } Action;
 
@@ -21,17 +21,18 @@ static Window *s_window;
 static Layer *s_header, *s_body, *s_composer, *s_footer;
 static GRect s_full_body, s_history_body;
 static DictationSession *s_voice;
-static AppTimer *s_timer;
+static AppTimer *s_timer, *s_refresh_timer;
 static Screen s_screen;
-static Row s_rows[PAGE_SIZE];
+static Row s_rows[PAGE_SIZE], s_refresh_rows[PAGE_SIZE];
 static int s_kind, s_choice, s_list_choice, s_count, s_expected, s_received;
-static int s_pending, s_last_op, s_scroll, s_max_scroll;
+static int s_pending, s_last_op, s_scroll, s_max_scroll, s_deferred_op;
 static uint32_t s_request;
 static int s_turn;
-static bool s_warming, s_open_after_wake;
+static bool s_warming, s_open_after_wake, s_refreshing;
 static char s_reader[901], s_reader_cursor[20], s_reader_next[20], s_reader_prev[20];
 static bool s_voice_open, s_check_send, s_readable, s_messaging, s_sent, s_reader_at_bottom;
 static char s_id[137], s_title[121], s_status[65], s_draft[DRAFT_SIZE], s_notice[280];
+static char s_refresh_next[CURSOR_SIZE];
 static char s_next[CURSOR_SIZE], s_list_cursor[CURSOR_SIZE], s_history_cursor[CURSOR_SIZE];
 
 static void redraw(void) {
@@ -57,10 +58,24 @@ static void clear_pending(void) {
   if (s_timer) app_timer_cancel(s_timer);
   s_timer = NULL;
   s_pending = 0;
+  s_refreshing = false;
+}
+
+static void request(int op);
+
+static void run_deferred_request(void) {
+  const int op = s_deferred_op;
+  s_deferred_op = 0;
+  if (op) request(op);
 }
 
 static void fail(const char *reason) {
+  const bool refresh = s_refreshing;
   clear_pending();
+  if (refresh) {
+    run_deferred_request();
+    return;
+  }
   snprintf(s_notice, sizeof(s_notice), "%s%s",
            s_last_op == OP_SEND ? "Check the conversation before sending again. " : "", reason);
   s_scroll = 0;
@@ -72,8 +87,12 @@ static void timeout(void *unused) {
   fail("The companion did not reply in time.");
 }
 
-static void request(int op) {
-  if (s_pending) return;
+static void send_request(int op, bool refresh) {
+  if (s_pending) {
+    if (s_refreshing && !refresh) s_deferred_op = op;
+    return;
+  }
+  s_refreshing = refresh;
   s_last_op = op;
   if (!s_messaging) {
     fail("Messaging is unavailable. Reopen Claude on the watch.");
@@ -101,13 +120,25 @@ static void request(int op) {
   if (op == OP_SEND) s_check_send = true;
   s_expected = -1;
   s_received = 0;
-  if (op != OP_READ) s_next[0] = 0;
-  s_timer = app_timer_register(TIMEOUT_MS, timeout, NULL);
+  if (op != OP_READ && !refresh) s_next[0] = 0;
+  s_timer = app_timer_register(refresh ? REFRESH_MS : TIMEOUT_MS, timeout, NULL);
   if (!s_timer) {
     fail("Could not start the response timer.");
     return;
   }
-  show(WAITING);
+  if (!refresh) show(WAITING);
+}
+
+static void request(int op) {
+  send_request(op, false);
+}
+
+static void refresh_latest(void *unused) {
+  s_refresh_timer = app_timer_register(REFRESH_MS, refresh_latest, NULL);
+  if (s_screen == HISTORY && !s_pending && !s_voice_open && !s_check_send &&
+      !*s_history_cursor && s_choice == (s_count > 0 ? s_count - 1 : 0)) {
+    send_request(OP_HISTORY, true);
+  }
 }
 
 static void warm_companion(void) {
@@ -201,7 +232,8 @@ static void inbox(DictionaryIterator *in, void *unused) {
     return;
   }
   const char *next = string(in, MESSAGE_KEY_Next);
-  if (*next && (!copy_exact(s_next, sizeof(s_next), next))) {
+  char *next_cursor = s_refreshing ? s_refresh_next : s_next;
+  if (!copy_exact(next_cursor, CURSOR_SIZE, next)) {
     fail("Unsupported page cursor.");
     return;
   }
@@ -211,7 +243,7 @@ static void inbox(DictionaryIterator *in, void *unused) {
       fail("Invalid row from the phone.");
       return;
     }
-    Row *row = &s_rows[index];
+    Row *row = &(s_refreshing ? s_refresh_rows : s_rows)[index];
     const char *title = string(in, MESSAGE_KEY_Title);
     const char *id = string(in, MESSAGE_KEY_Id);
     if (op == OP_HISTORY) snprintf(row->turn, sizeof(row->turn), "%s", id);
@@ -226,6 +258,17 @@ static void inbox(DictionaryIterator *in, void *unused) {
     s_received |= 1 << index;
     if (s_received != (1 << total) - 1) return;
   }
+  const bool refresh = s_refreshing;
+  if (refresh && (s_deferred_op || s_screen != HISTORY)) {
+    clear_pending();
+    run_deferred_request();
+    return;
+  }
+  const int offset = s_count > 0 ? s_count - 1 - s_choice : 0;
+  if (refresh) {
+    memcpy(s_rows, s_refresh_rows, sizeof(Row) * total);
+    strcpy(s_next, s_refresh_next);
+  }
   clear_pending();
   s_count = total;
   if (op == OP_LIST) {
@@ -236,8 +279,14 @@ static void inbox(DictionaryIterator *in, void *unused) {
     snprintf(s_status, sizeof(s_status), "%s", status);
     s_readable = true;
     s_check_send = false;
-    show(HISTORY);
-    s_choice = s_count ? s_count - 1 : 0;
+    if (refresh) {
+      const int preserved = s_count - 1 - offset;
+      s_choice = preserved > 0 ? preserved : 0;
+      redraw();
+    } else {
+      show(HISTORY);
+      s_choice = s_count ? s_count - 1 : 0;
+    }
   }
 }
 
@@ -741,7 +790,9 @@ int main(void) {
   window_stack_push(s_window, true);
   keyboard_input_subscribe(keyboard_input);
   warm_companion();
+  s_refresh_timer = app_timer_register(REFRESH_MS, refresh_latest, NULL);
   app_event_loop();
+  if (s_refresh_timer) app_timer_cancel(s_refresh_timer);
   keyboard_input_subscribe(NULL);
   clear_pending();
   app_message_deregister_callbacks();

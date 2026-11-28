@@ -82,7 +82,6 @@ async function readPage(p) {
   if (p.Cursor && (!page || page.kind !== kind || page.session_id !== session_id)) {
     throw new Error('Page expired. Refresh the conversation.');
   }
-  if (!p.Cursor) pages.clear();
   const older = p.Op === 2;
   if (older) {
     page = await readTranscript(kind, session_id, page);
@@ -108,9 +107,9 @@ async function readPage(p) {
     pages.set(Next, {...page, rows: remaining.length ? remaining : null});
   }
   if (older) {
-    turns.clear();
     return {rows: rows.map(row => {
       const Id = String(++nextTurn);
+      if (turns.size >= 128) turns.delete(turns.keys().next().value);
       turns.set(Id, chunks(row.body, 840));
       return {Id, Text: clip(row.preview || row.body, 840), Title: row.Title};
     }), Next, State: page.state || ''};

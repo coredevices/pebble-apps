@@ -14,7 +14,8 @@ the hardware keyboard to fill the reply box. Backspace edits, Shift+Enter adds a
 line, and Enter sends. Hold Select for dictation if a paired phone supports it.
 
 In a conversation, Up and Down select a two-line preview. Select opens the full reply. Keep scrolling
-up at the oldest visible message to load earlier history automatically.
+up at the oldest visible message to load earlier history automatically. The latest
+messages refresh every 10 seconds while you are viewing the bottom of the chat.
 Hold Select in a conversation to open actions, including dictation and older messages.
 Very long replies open in pages. Select advances a page and holding Select goes back a page.
 

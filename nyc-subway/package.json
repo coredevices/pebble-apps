@@ -1,7 +1,7 @@
 {
   "name": "nyc-subway",
   "author": "Core Devices LLC",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "keywords": ["pebble-app"],
   "private": true,
   "license": "Apache-2.0",

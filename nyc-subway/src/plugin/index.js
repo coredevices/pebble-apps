@@ -674,13 +674,14 @@ function fetchFeed(suffix) {
 }
 
 /**
- * Resolves to {latitude, longitude, at}. A first request takes the last fix straight away, so the app shows
+ * Resolves to {latitude, longitude, at}. A first request takes a recent last fix straight away, so the app shows
  * trains at once; when there's no new fix, the last one stands in.
  */
 function currentPosition(first) {
   var last = null;
   try { last = JSON.parse(localStorage.getItem(LAST_FIX_KEY)); } catch (e) {}
-  if (first && last) return Promise.resolve(last);
+  // Index reads are one-shot first requests that never see the refresh, so an old fix there would be final.
+  if (first && last && Date.now() - last.at < START_FIX_MAX_AGE_MS) return Promise.resolve(last);
   return new Promise(function (resolve, reject) {
     navigator.geolocation.getCurrentPosition(
       function (position) {
@@ -689,7 +690,7 @@ function currentPosition(first) {
         resolve(fix);
       },
       function (e) { last ? resolve(last) : reject(e); },
-      { maximumAge: first ? START_FIX_MAX_AGE_MS : FIX_MAX_AGE_MS, timeout: 10 * 1000 }
+      { maximumAge: first ? START_FIX_MAX_AGE_MS : FIX_MAX_AGE_MS, timeout: (first && last ? 5 : 10) * 1000 }
     );
   });
 }

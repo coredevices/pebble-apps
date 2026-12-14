@@ -219,17 +219,26 @@ test('a complex is one station, or each of its stops is one, named by its lines 
 const unique = (values) => values.filter((v, i) => values.indexOf(v) === i);
 
 test('the app opens with times for the last location, then they\'re redone with a new fix', async () => {
-  const lastFix = JSON.stringify({ ...NINTH_ST, at: (NOW - 600) * 1000 });
+  const lastFix = JSON.stringify({ ...NINTH_ST, at: (NOW - 120) * 1000 });
   const read = load({ '-bdfm': tripUpdate('F', [['F23N', NOW + 600]]) }, NINTH_ST, new Map([['lastFix', lastFix]]));
   const { instances } = await read({ category: 'transit', item: 'departures', first: true });
   assert.deepStrictEqual(fixOptions, []);
-  assert.strictEqual(instances[0].properties.located.timestamp.value, NOW - 600);
+  assert.strictEqual(instances[0].properties.located.timestamp.value, NOW - 120);
   assert.strictEqual(instances[0].properties.locating.boolean.value, true);
   assert.ok(refreshed.includes('transit/departures'));
   const next = await read({ category: 'transit', item: 'departures' });
   assert.deepStrictEqual(fixOptions, [20 * 1000]);
   assert.strictEqual(next.instances[0].properties.located.timestamp.value, NOW);
   assert.strictEqual(next.instances[0].properties.locating.boolean.value, false);
+});
+
+test('a first request with an old last fix gets a new one (Index reads are one-shot)', async () => {
+  const lastFix = JSON.stringify({ latitude: 40.75529, longitude: -73.98749, at: (NOW - 3 * 3600) * 1000 });
+  const read = load({ '-bdfm': tripUpdate('F', [['F23N', NOW + 600]]) }, NINTH_ST, new Map([['lastFix', lastFix]]));
+  const { instances } = await read({ category: 'transit', item: 'departures', first: true });
+  assert.deepStrictEqual(fixOptions, [5 * 60 * 1000]);
+  assert.strictEqual(instances[0].properties.station.longText.text, '4 Av-9 St');
+  assert.strictEqual(instances[0].properties.locating.boolean.value, false);
 });
 
 test('without a new fix, the times are for the last location', async () => {

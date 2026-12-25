@@ -165,9 +165,11 @@ async function ha(path, method, body, overrides) {
   for (var i = 0; i < urls.length; i++) {
     var response;
     try {
+      var headers = { Authorization: 'Bearer ' + accessToken };
+      if (body != null) headers['Content-Type'] = 'application/json';
       response = await fetch(urls[i] + path, {
         method: method || 'GET',
-        headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' },
+        headers: headers,
         body: body == null ? undefined : JSON.stringify(body),
       });
     } catch (e) {

@@ -40,7 +40,6 @@
                 "basalt",
                 "chalk",
                 "emery",
-                "flint",
                 "gabbro"
             ]
         },
@@ -51,7 +50,8 @@
             "memoryFormat": "1Bit",
             "targetPlatforms": [
                 "aplite",
-                "diorite"
+                "diorite",
+                "flint"
             ]
         }
       ]

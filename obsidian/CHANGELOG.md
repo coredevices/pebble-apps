@@ -1,3 +1,7 @@
+## 0.3.4
+
+- In append mode, the recent notes list and path filter now include Markdown files beyond the first 2,000 files in a vault.
+
 ## 0.3.3
 
 - Group appended notes by day with one timestamp per entry. Newest-first and newest-last placement both work within each day.

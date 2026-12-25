@@ -1,6 +1,6 @@
 var STORE_KEY = 'markdown_notes_config_v1';
 var REFRESHED = ['notes/destination', 'notes/configured', 'reminders/list', 'reminders/configured'];
-var MAX_SCANNED_FILES = 2000;
+var MAX_LIST_NOTES = 10;
 var MAX_READ_FILES = 200;
 var writeQueue = Promise.resolve();
 var DEFAULT_FILENAME = '{timestamp}-{slug}';
@@ -473,15 +473,14 @@ async function createUniqueFile(root, folder, name, content) {
 }
 
 /** Every Markdown file under `dir`, skipping dot-directories (.obsidian, .trash, .git). */
-async function collectMarkdown(dir, prefix, out) {
+async function collectMarkdown(dir, prefix, visit) {
   for await (var pair of dir.entries()) {
-    if (out.length >= MAX_SCANNED_FILES) return;
     var name = pair[0];
     var entry = pair[1];
     if (entry.kind === 'directory') {
-      if (name.charAt(0) !== '.') await collectMarkdown(entry, prefix + name + '/', out);
+      if (name.charAt(0) !== '.') await collectMarkdown(entry, prefix + name + '/', visit);
     } else if (/\.md$/i.test(name)) {
-      out.push({ path: prefix + name, handle: entry });
+      await visit(prefix + name, entry);
     }
   }
 }
@@ -758,38 +757,54 @@ function firstHeading(content, fallback) {
   return match && match[1].trim() ? match[1].trim().substring(0, 100) : fallback;
 }
 
+function compareNotes(left, right) {
+  return (right.modifiedAtMs || 0) - (left.modifiedAtMs || 0) || left.path.localeCompare(right.path);
+}
+
+// Keep the newest candidates sorted and return whichever falls outside the window.
+function keepNewest(entries, entry, limit) {
+  var low = 0;
+  var high = entries.length;
+  while (low < high) {
+    var mid = (low + high) >> 1;
+    if (compareNotes(entry, entries[mid]) < 0) high = mid;
+    else low = mid + 1;
+  }
+  if (low === limit) return entry;
+  entries.splice(low, 0, entry);
+  return entries.length > limit ? entries.pop() : null;
+}
+
 async function listRecentNotes(root, query) {
   var current = config();
-  var found = [];
-  await collectMarkdown(root, '', found);
+  var wanted = typeof query === 'string' ? query.trim().toLowerCase() : '';
   var entries = [];
-  for (var index = 0; index < found.length; index++) {
-    var path = cleanPath(found[index].path, '');
-    if (!path || path === current.remindersPath) continue;
+  var olderMatches = [];
+  // Await host filesystem calls throughout the walk. CoreApp plugins have no timers.
+  await collectMarkdown(root, '', async function (rawPath, handle) {
+    var path = cleanPath(rawPath, '');
+    if (!path || path === current.remindersPath) return;
     var modifiedAtMs = null;
     try {
-      var file = await found[index].handle.getFile();
+      var file = await handle.getFile();
       if (typeof file.lastModified === 'number' && file.lastModified > 0) modifiedAtMs = file.lastModified;
     } catch (error) {
-      if (isNotFound(error)) continue;
+      if (isNotFound(error)) return;
       throw error;
     }
-    entries.push({
+    var older = keepNewest(entries, {
       path: path,
-      handle: found[index].handle,
+      handle: handle,
       modifiedAtMs: modifiedAtMs || current.recentFiles[path] || timestampHint(path) || null,
-    });
-  }
-  entries.sort(function (left, right) {
-    var leftTime = left.modifiedAtMs || 0;
-    var rightTime = right.modifiedAtMs || 0;
-    if (leftTime !== rightTime) return rightTime - leftTime;
-    return left.path.localeCompare(right.path);
+    }, MAX_READ_FILES);
+    // A path match can fall out of the heading search window later in the walk.
+    if (wanted && older && older.path.toLowerCase().indexOf(wanted) !== -1) {
+      keepNewest(olderMatches, older, MAX_LIST_NOTES);
+    }
   });
-  // Titles need the content, so newest first and only as far as the list needs.
-  var wanted = typeof query === 'string' ? query.trim().toLowerCase() : '';
+
   var notes = [];
-  for (var position = 0; position < entries.length && position < MAX_READ_FILES && notes.length < 10; position++) {
+  for (var position = 0; position < entries.length && notes.length < MAX_LIST_NOTES; position++) {
     var entry = entries[position];
     var title = filenameTitle(entry.path);
     try { title = firstHeading(await (await entry.handle.getFile()).text(), title); }
@@ -797,6 +812,10 @@ async function listRecentNotes(root, query) {
     if (!wanted || entry.path.toLowerCase().indexOf(wanted) !== -1 || title.toLowerCase().indexOf(wanted) !== -1) {
       notes.push({ path: entry.path, title: title, modifiedAtMs: entry.modifiedAtMs });
     }
+  }
+  for (var index = 0; index < olderMatches.length && notes.length < MAX_LIST_NOTES; index++) {
+    var match = olderMatches[index];
+    notes.push({ path: match.path, title: filenameTitle(match.path), modifiedAtMs: match.modifiedAtMs });
   }
   var selected = null;
   if (current.selectedNotePath) {

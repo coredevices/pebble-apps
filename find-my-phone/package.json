@@ -1,7 +1,7 @@
 {
   "name": "find-my-phone",
   "author": "Core Devices",
-  "version": "1.5.3",
+  "version": "1.5.4",
   "keywords": [
     "pebble-app"
   ],
@@ -32,17 +32,34 @@
     "resources": {
       "media": [
         {
-          "type": "bitmap",
-          "name": "IMAGE_MENU_ICON",
-          "file": "images/menu_icon.png",
-          "menuIcon": true
+            "type": "bitmap",
+            "name": "IMAGE_MENU_ICON",
+            "menuIcon": true,
+            "file": "images/menu_icon.png",
+            "targetPlatforms": [
+                "basalt",
+                "chalk",
+                "emery",
+                "flint",
+                "gabbro"
+            ]
+        },
+            {
+            "type": "bitmap",
+            "name": "IMAGE_MENU_ICON",
+            "file": "images/menu_icon_bw.png",
+            "memoryFormat": "1Bit",
+            "targetPlatforms": [
+                "aplite",
+                "diorite"
+            ]
         }
       ]
     },
     "usesPermissions": [
       {
         "name": "FindMyPhone",
-        "reason": "To ring your phone when you ask from your watch",
+        "reason": "To ring your phone from your watch",
         "required": true
       }
     ]

@@ -1,5 +1,5 @@
 {
-  "version": "1.3.0",
+  "version": "1.3.1",
   "author": "Pebble",
   "private": true,
   "dependencies": {},
@@ -11,10 +11,27 @@
     "resources": {
       "media": [
         {
+          "type": "bitmap",
+          "name": "IMAGE_MENU_ICON",
           "menuIcon": true,
-          "type": "pbi8",
-          "name": "IMAGE_ICON",
-          "file": "images/system_icon.png"
+          "file": "images/menu_icon.png",
+          "targetPlatforms": [
+            "basalt",
+            "chalk",
+            "emery",
+            "gabbro"
+          ]
+        },
+        {
+          "type": "bitmap",
+          "name": "IMAGE_MENU_ICON",
+          "file": "images/menu_icon_bw.png",
+          "memoryFormat": "1Bit",
+          "targetPlatforms": [
+            "aplite",
+            "diorite",
+            "flint"
+          ]
         },
         {
           "type": "font",

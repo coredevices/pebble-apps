@@ -1,6 +1,7 @@
 #include <pebble.h>
 #include "rendering.h"
 
+#define PERSIST_ABSOLUTE_SPLITS_KEY 1
 #define PERSIST_DATA_KEY 100
 #define PERSIST_DATA_VERSION 1 // the current version of the data. Increment this if changing format
 #define PERSIST_DATA_VERSION_KEY 0
@@ -42,6 +43,7 @@ typedef struct {
 
   int64_t         epochs_ms[DATA_MAX_LAP_COUNT + 2]; //< memory for timing, with first element
                                     //< being current time, and second current lap
+  bool            absolute_splits;
   int32_t         lap_count;        //< total number of laps, excluding the current time
   int32_t         total_height_ani; //< animation value for total height of all items in window
   int32_t         total_height_off; //< offset of total height of all items in window
@@ -220,11 +222,15 @@ static void prv_layer_draw(Layer *layer, GContext *ctx) {
   // draw laps
   graphics_context_set_text_color(ctx, GColorBlack);
   char buff_lap[15];
-  for (int32_t ii = data->lap_count + 1, y = y_offset + data->total_height_ani;
-    ii > 1;
-    ii--, y -= SCREEN_LAP_HEIGHT) {
-    // print to string
-    prv_format_duration_ms(buff_lap, NULL, sizeof(buff_lap), 0, data->epochs_ms[ii], true);
+  // Both timers shift equally on pause/resume. Their difference is the
+  // newest split since start, even after older lap durations roll off.
+  int64_t split_ms = data->epochs_ms[CurrentLap] - data->epochs_ms[CurrentTime];
+  int32_t y = y_offset + data->total_height_ani - (data->lap_count - 1) * SCREEN_LAP_HEIGHT;
+  for (int32_t i = 0; i < data->lap_count; i++, y += SCREEN_LAP_HEIGHT) {
+    const int64_t lap_ms = data->epochs_ms[FirstLapHistory + i];
+    prv_format_duration_ms(buff_lap, NULL, sizeof(buff_lap), 0,
+                           data->absolute_splits ? split_ms : lap_ms, true);
+    split_ms -= lap_ms;
     // draw on screen
     graphics_draw_text(ctx, buff_lap, data->font_small,
                        GRect(PBL_IF_RECT_ELSE(5, 15), y - 8, screen_width, SCREEN_LAP_HEIGHT),
@@ -251,12 +257,12 @@ static void prv_layer_draw(Layer *layer, GContext *ctx) {
   // draw time
   time_t tmp_sec = time(NULL);
   struct tm *tick_time = localtime(&tmp_sec);
-  char buff[] = "00:00";
+  char buff[sizeof("00:00 ABS")];
   if (clock_is_24h_style()) {
-    strftime(buff, sizeof(buff), "%H:%M", tick_time);
+    strftime(buff, sizeof(buff), data->absolute_splits ? "%H:%M ABS" : "%H:%M", tick_time);
   }
   else {
-    strftime(buff, sizeof(buff), "%l:%M", tick_time);
+    strftime(buff, sizeof(buff), data->absolute_splits ? "%l:%M ABS" : "%l:%M", tick_time);
   }
   const int time_y_offset = PBL_IF_RECT_ELSE(-3, 1);
   const int time_screen_width = PBL_IF_RECT_ELSE(screen_width, bounds.size.w);
@@ -306,10 +312,8 @@ static void prv_up_click_handler(ClickRecognizerRef recognizer, void *context) {
     // move other lap's memory, overwriting the oldest
     memmove(&data->epochs_ms[FirstLapHistory + 1], &data->epochs_ms[FirstLapHistory],
       sizeof(data->epochs_ms[CurrentTime]) * (ARRAY_LENGTH(data->epochs_ms) - 3));
-    // lap math
-    int64_t cur_epoch_ms = prv_get_epoch_ms();
-    data->epochs_ms[FirstLapHistory] = cur_epoch_ms - (data->epochs_ms[CurrentLap] + cur_epoch_ms) %
-      cur_epoch_ms;
+    const int64_t cur_epoch_ms = prv_get_epoch_ms();
+    data->epochs_ms[FirstLapHistory] = cur_epoch_ms - data->epochs_ms[CurrentLap];
     data->epochs_ms[CurrentLap] = cur_epoch_ms;
     if (++data->lap_count > DATA_MAX_LAP_COUNT) {
       data->lap_count = DATA_MAX_LAP_COUNT;
@@ -333,21 +337,22 @@ static void prv_up_click_handler(ClickRecognizerRef recognizer, void *context) {
 
 static void prv_select_click_handler(ClickRecognizerRef recognizer, void *context) {
   WindowData *data = (WindowData*)context;
-  // play or pause the stopwatch
-  if (data->epochs_ms[CurrentTime] <= 0) {
-    // un-pause the stopwatch
-    data->epochs_ms[CurrentTime] += prv_get_epoch_ms();
-    data->epochs_ms[CurrentLap] += prv_get_epoch_ms();
-  }
-  else {
-    // pause the stopwatch
-    data->epochs_ms[CurrentTime] -= prv_get_epoch_ms();
-    data->epochs_ms[CurrentLap] -= prv_get_epoch_ms();
-  }
+  // Apply the same timestamp to both timers to preserve completed splits.
+  const int64_t now = prv_get_epoch_ms();
+  const int64_t shift = data->epochs_ms[CurrentTime] <= 0 ? now : -now;
+  data->epochs_ms[CurrentTime] += shift;
+  data->epochs_ms[CurrentLap] += shift;
   prv_update_icons(data);
 
   // refresh
   app_timer_reschedule(data->app_timer, 10);
+}
+
+static void prv_toggle_splits(ClickRecognizerRef recognizer, void *context) {
+  WindowData *data = (WindowData*)context;
+  data->absolute_splits = !data->absolute_splits;
+  persist_write_bool(PERSIST_ABSOLUTE_SPLITS_KEY, data->absolute_splits);
+  layer_mark_dirty(data->drawing_layer);
 }
 
 static void prv_down_click_handler(ClickRecognizerRef recognizer, void *context) {
@@ -387,6 +392,7 @@ static void prv_click_config_provider(void *context) {
   window_set_click_context(BUTTON_ID_DOWN, context);
   window_single_repeating_click_subscribe(BUTTON_ID_UP, 50, prv_up_click_handler);
   window_single_click_subscribe(BUTTON_ID_SELECT, prv_select_click_handler);
+  window_long_click_subscribe(BUTTON_ID_SELECT, 700, prv_toggle_splits, NULL);
   window_single_repeating_click_subscribe(BUTTON_ID_DOWN, 50, prv_down_click_handler);
 }
 
@@ -460,6 +466,8 @@ static void prv_save_persistent_storage(WindowData *data) {
 
 // load persistent storage
 static void prv_load_persistent_storage(WindowData *data) {
+  data->absolute_splits = persist_exists(PERSIST_ABSOLUTE_SPLITS_KEY) &&
+                          persist_read_bool(PERSIST_ABSOLUTE_SPLITS_KEY);
   // check if data and get version
   if (persist_exists(PERSIST_DATA_VERSION_KEY)) {
     int32_t version = persist_read_int(PERSIST_DATA_VERSION_KEY);
@@ -493,6 +501,7 @@ static void prv_window_load(Window *window) {
   WindowData *data = (WindowData*)malloc(sizeof(WindowData));
   window_set_user_data(window, data);
   if (data) {
+    memset(data, 0, sizeof(*data));
     // load persistent state
     prv_load_persistent_storage(data);
     // load resources
@@ -524,7 +533,7 @@ static void prv_window_load(Window *window) {
     action_bar_layer_add_to_window(data->action_bar, window);
 
     // schedule refresh timer
-    app_timer_register(70, prv_app_timer_callback, data);
+    data->app_timer = app_timer_register(70, prv_app_timer_callback, data);
     return;
   }
 

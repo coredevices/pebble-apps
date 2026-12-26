@@ -1,3 +1,7 @@
+## 0.5.10
+
+- Send to existing chats that Claude has upgraded, which failed with "Claude chat conflict (HTTP 409, invalid_request_error/conversation_upgraded)".
+
 ## 0.5.9
 
 - Clarify when trusted devices block Duet. A previous refusal no longer labels an explicitly unprotected conversation as restricted.

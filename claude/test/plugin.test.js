@@ -157,7 +157,7 @@ test('a refused POST and a turn that predates the send never count as the saved 
     await new Promise(resolve=>setImmediate(resolve));
     return {};
   }})});await f.connect();let reads=0;
-  f.routes['GET '+DETAIL]=()=>++reads<2?json(chat()):json({...chat(),chat_messages:[...chat().chat_messages,{uuid:OLD,sender:'human',text:'',content:said('hello 世界 ⌚'),parent_message_uuid:LEAF}]});
+  f.routes['GET '+DETAIL]=()=>++reads<3?json(chat()):json({...chat(),chat_messages:[...chat().chat_messages,{uuid:OLD,sender:'human',text:'',content:said('hello 世界 ⌚'),parent_message_uuid:LEAF}]});
   assert.match((await sendChat(f)).message,/conflict/i);
   // The same turn already there before sending (an older branch) is not this send's: uncertain, one POST.
   const g=fixture({['POST '+POST]:()=>({status:200,text:async()=>'data: {}\n\n'})});await g.connect();
@@ -251,6 +251,43 @@ test('existing chat reads the branch after tool discovery and stops if a reply h
   await f.connect();
   assert.match((await sendChat(f)).message,/Wait for Claude/);
   assert.equal(posts(f).length,0);
+});
+const ACTION='POST /claudeai-rpc/anthropic.bard.api.v1alpha.ConversationService/PerformAction';
+const upgradedRefusal=()=>json({type:'error',error:{type:'invalid_request_error',message:'Reopen it there to keep going',details:{error_code:'conversation_upgraded'}}},409);
+// Claude accepts the action, then the turn shows up in the chat after [late] more reads.
+const acceptAction=(f,extra={},late=1)=>init=>{
+  const {messageId}=JSON.parse(init.body).sendMessage;let reads=0;
+  f.routes['GET '+DETAIL]=()=>json({...chat(),...extra,chat_messages:[...chat().chat_messages,
+    ...(++reads>late?[{uuid:messageId,sender:'human',text:'',parent_message_uuid:LEAF}]:[])]});
+  return json({});
+};
+test('an upgraded chat is sent through PerformAction and confirmed by the saved turn',async()=>{
+  const f=fixture({['GET '+DETAIL]:()=>json({...chat(),workspace_upgraded:true})});await f.connect();
+  f.routes[ACTION]=acceptAction(f,{workspace_upgraded:true});f.calls.length=0;
+  const r=await sendChat(f);assert.equal(r.ok,true);assert.equal(r.session_id,'chat:'+CHAT);
+  assert.deepEqual(f.calls.map(c=>c.key),['GET '+DETAIL,ACTION,'GET '+DETAIL,'GET '+DETAIL]);
+  const {init}=posts(f)[0],b=JSON.parse(init.body);
+  assert.equal(b.header.conversationId,CHAT);assert.equal(b.sendMessage.text,'hello 世界 ⌚');assert.equal(b.sendMessage.messageId,r.message_id);
+  assert.notEqual(b.sendMessage.messageId,b.sendMessage.assistantMessageId);
+  assert.equal(init.headers['Content-Type'],'application/json');assert.equal(init.headers['connect-protocol-version'],'1');
+  assert.equal(init.headers['x-organization-uuid'],ORG);assert.equal(init.headers.Origin,'https://claude.ai');
+});
+test('a conversation_upgraded refusal is sent through PerformAction once, without a conflict report',async()=>{
+  const f=fixture({['POST '+POST]:upgradedRefusal});await f.connect();f.routes[ACTION]=acceptAction(f);
+  const r=await sendChat(f);assert.equal(r.ok,true);
+  assert.deepEqual(posts(f).map(c=>c.key),['POST '+POST,ACTION]);
+  assert.equal(r.message_id,JSON.parse(posts(f)[1].init.body).sendMessage.messageId);
+  assert.equal((await f.config({type:'status'})).lastConflict,null);
+});
+test('an upgraded chat that never shows the turn is uncertain; a refused action is an error; neither retries',async()=>{
+  for(const [handler,message] of [[()=>json({}),/uncertain/],[()=>json({code:'failed_precondition'},400),/HTTP 400/],[()=>json({},500),/uncertain/]]){
+    const f=fixture({['GET '+DETAIL]:()=>json({...chat(),workspace_upgraded:true}),[ACTION]:handler});await f.connect();
+    assert.match((await sendChat(f)).message,message);assert.equal(posts(f).length,1);
+  }
+});
+test('an upgraded chat that is still replying is not sent to',async()=>{
+  const f=fixture({['GET '+DETAIL]:()=>json({...chat(),workspace_upgraded:true,is_streaming:true})});await f.connect();
+  assert.match((await sendChat(f)).message,/Wait for Claude/);assert.equal(posts(f).length,0);
 });
 test('conflict reports exclude free text and identifiers and stay within the selected organization',async()=>{
   const f=fixture({
@@ -831,7 +868,7 @@ test('new-chat tool discovery runs before createChat and polling respects the ac
   },()=>t);
   await g.connect();polls=0;
   assert.equal((await sendChat(g)).ok,true);
-  assert.equal(polls,1); // only the initial detail() read, zero savedTurn polls after budget expired
+  assert.equal(polls,2); // only the detail() reads before and after discovery, zero savedTurn polls after budget expired
 });
 
 test('failing MCP servers do not block chat sends and server UUIDs are redacted in error logs',async()=>{

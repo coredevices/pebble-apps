@@ -1,3 +1,11 @@
+## 0.5.8
+
+- **Sign in with browser** is now a full-size button, for passkeys or signing in on another computer.
+
+## 0.5.7
+
+- **Sign in with browser** now shows the address to enter the code at, so you can sign in on another computer.
+
 ## 0.5.6
 
 - Recognize a Business workspace Dot when the room uses your workspace member ID.

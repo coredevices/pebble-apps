@@ -17,6 +17,7 @@ button { cursor:pointer; min-height:44px; padding:10px 14px; border:1px solid va
 .chip { display:inline-block; background:var(--card); border-radius:999px; padding:3px 10px; font-size:13px; margin:6px 4px 0 0; }
 details { margin:16px 0; } summary { cursor:pointer; color:var(--muted); min-height:36px; } #status { font-size:14px; color:var(--muted); margin:12px 0; } ul { padding-left:20px; margin:8px 0; } code { overflow-wrap:anywhere; } [hidden] { display:none!important; }
 #blocked { padding:12px 14px; border-radius:12px; margin:0 0 16px; background:#fdecc8; color:#5c3d00; font-size:14px; line-height:1.45; } #blocked strong { display:block; }
+#browserSignin { width:100%; margin-top:12px; font-weight:650; }
 #deviceCode { font:700 22px ui-monospace,monospace; text-align:center; letter-spacing:.08em; }
 @media(prefers-color-scheme:dark) { :root { --bg:#1c201f; --card:#262c2a; --ink:#eef3f1; --muted:#aab5b0; --line:#3d4643; --accent:#19a37f; } }
 </style>
@@ -54,16 +55,18 @@ details { margin:16px 0; } summary { cursor:pointer; color:var(--muted); min-hei
 <section id="signedOut" hidden>
 <div id="signInOptions">
 <button id="signin" class="primary">Sign in with ChatGPT</button>
-<button id="browserSignin" class="quiet">Sign in with browser</button>
+<button id="browserSignin">Sign in with browser</button>
+<p class="hint">Use your browser if you sign in with a passkey, or to sign in on another computer.</p>
 </div>
 <section id="device" hidden>
 <p>Enter this code in your browser, then return here.</p>
+<p>On another computer, go to <strong><code id="deviceUrl"></code></strong></p>
 <input id="deviceCode" readonly aria-label="Sign-in code">
 <button id="deviceOpen" class="primary">Copy code and open browser</button>
 <button id="deviceCancel" class="quiet">Cancel</button>
 <p class="hint">If OpenAI says device code login is off, turn it on in ChatGPT’s Security settings and try again.</p>
 </section>
-<p class="hint">One sign-in reaches your Dot, ChatGPT chats and Codex Cloud. It gives the plugin access to your ChatGPT account, used only to list your chats and send them your messages. Use your browser if you sign in with a passkey.</p>
+<p class="hint">One sign-in reaches your Dot, ChatGPT chats and Codex Cloud. It gives the plugin access to your ChatGPT account, used only to list your chats and send them your messages.</p>
 </section>
 <section id="signedIn" hidden>
 <p id="who"></p>
@@ -243,6 +246,7 @@ function showDevice(next) {
   device = next;
   if (wake) wake();
   $('deviceCode').value = next ? next.code : '';
+  $('deviceUrl').textContent = next ? next.url.replace('https://', '') : '';
   $('device').hidden = !next;
   $('signInOptions').hidden = !!next;
   if (next) pollInFlight = pollDevice(next);

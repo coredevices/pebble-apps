@@ -1,7 +1,7 @@
 {
   "name": "claude",
   "author": "Core Devices",
-  "version": "0.5.9",
+  "version": "0.5.10",
   "private": true,
   "scripts": {
     "test": "node --test test/*.test.js",
@@ -104,7 +104,7 @@
         },
         {
           "name": "read_conversations",
-          "description": "List Claude chats or Code sessions, or read a conversation.",
+          "description": "List Claude chats or Code sessions, or read a conversation. Code sessions come with their summary, activity (needs_input, running or idle), pinned and unread. A message with pictures lists references in images; pass one as picture, with its session_id, to get {media_type, data}, and small to get a smaller version if there is one. files names other files a Code session sent. With events, 1 to 200, a Code session is read that many events at a time, in one request: only messages that say or show something, next_cursor, and newest, the last event's number.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -119,6 +119,17 @@
               },
               "cursor": {
                 "type": "string"
+              },
+              "picture": {
+                "type": "string"
+              },
+              "small": {
+                "type": "boolean"
+              },
+              "events": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 200
               }
             },
             "required": [

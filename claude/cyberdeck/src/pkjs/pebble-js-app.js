@@ -48,6 +48,7 @@ function transcriptRows(parts) {
   for (const part of parts) {
     const title = part.Title || (part.role === 'human' || part.role === 'user' ? 'You' : 'Claude');
     const body = part.body ?? part.text;
+    if (!body) continue; // Only a picture, which the deck does not draw.
     const preview = part.preview ?? (part.role === 'user' || part.role === 'human' || part.role === 'assistant' ? body : '');
     const previous = rows[rows.length - 1];
     if (previous?.Title === title) {

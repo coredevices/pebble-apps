@@ -52,6 +52,7 @@ test('consecutive text and tool activity share one turn across server pages', as
     messages: [
       {role: 'tool', text: '[Tool: Read]', preview: ''},
       {role: 'tool', text: '[Tool finished]', preview: ''},
+      {role: 'user', text: '', preview: '', images: ['7/0']},
       {role: 'assistant', text: 'It works.'},
       {role: 'user', text: 'Thanks'},
       {role: 'user', text: 'One more thing'}

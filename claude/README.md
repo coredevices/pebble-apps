@@ -166,6 +166,12 @@ Claude Code only when the plugin was already sending to a default Code session.
 - Code list/detail/send: `/v1/code/sessions`, `…/{id}`, `…/{id}/events` on **claude.ai**. Sends
   wrap stream-json user events in `{session_id, events:[{payload:…}]}` and require an event
   acknowledgment. No permission-changing control events are implemented.
+- Pictures: a chat's pictures and those a Code session sent are files, read as bytes from
+  `/api/{org}/files/{id}/preview` or `…/thumbnail`. Other pictures in a Code session are inside its
+  events, so one is read again with `…/events?limit=1` and the cursor after its sequence number.
+  History only names pictures. Verified December 28, 2026 in the Pebble app on an iPhone.
+- `read_conversations` with `events` reads one page of up to 200 Code events and skips the session
+  detail, so the result has no title or status.
 - Only Code sessions exposed through Claude's web service are reachable. Local-only CLI sessions
   need Remote Control enabled; disconnected bridge sessions are rejected.
 - These APIs are unofficial and can change. Authentication, Cloudflare challenges, organization

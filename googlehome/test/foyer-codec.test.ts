@@ -166,6 +166,55 @@ describe('parse*', () => {
   });
 });
 
+describe('parseGetHomeGraph — repeated device records', () => {
+  function scene(id: string, partner: string) {
+    return [[id, [AGENT, partner]], null, null, 'Evening', null, 'action.devices.types.SCENE',
+      ['action.devices.traits.Scene']];
+  }
+
+  it('lists identical scenes once and preserves same-name scenes and conflicting partner IDs', () => {
+    const records = [scene('a', 'one'), scene('b', 'one'), scene('a', 'one'), scene('a', 'two')];
+    const { devices } = codec.parseGetHomeGraph([null, [['home', null, null, null, null, [], records]]]);
+    expect(devices.map((d) => [d.id, d.partnerDeviceId])).toEqual([
+      ['a', 'one'], ['b', 'one'], ['a', 'two'],
+    ]);
+    expect(devices[0].capabilities.has('scene')).toBe(true);
+  });
+
+  it('keeps each distinct record in first-seen order, including unparsed metadata', () => {
+    const base: unknown[] = [['a', [AGENT, PARTNER]], null, null, 'Lamp', null, 'OUTLET',
+      ['action.devices.traits.OnOff', 'action.devices.traits.Brightness']];
+    const variant = (index: number, value: unknown) => {
+      const row = base.slice();
+      while (row.length <= index) row.push(null);
+      row[index] = value;
+      return row;
+    };
+    const rows = [
+      base,
+      variant(0, ['a', ['other-agent', PARTNER]]),
+      variant(3, 'Desk'),
+      variant(5, 'LIGHT'),
+      variant(6, ['action.devices.traits.Brightness', 'action.devices.traits.OnOff']),
+      variant(6, ['action.devices.traits.OnOff']),
+      variant(20, ['LIGHT']),
+      variant(7, 'extra metadata'),
+    ];
+    const parse = (records: unknown[][]) =>
+      codec.parseGetHomeGraph([null, [['home', null, null, null, null, [], records]]]).devices;
+    const repeats = rows.map((row) => row.slice()).reverse();
+    expect(parse([...rows, ...repeats])).toEqual(rows.map((row) => parse([row])[0]));
+  });
+
+  it('keeps one copy per home block across different homes and repeated pages', () => {
+    const homes = ['first', 'second', 'first'].map((id) =>
+      [id, null, null, null, null, [], [scene('a', 'one'), scene('a', 'one')]]);
+    const graph = [null, homes];
+    expect(codec.parseGetHomeGraph(graph).devices).toHaveLength(3);
+    expect(codec.parseGetHomeGraph(graph).devices).toHaveLength(3);
+  });
+});
+
 describe('parseGetHomeGraph — effectiveType (assigned type[20] overrides hardware[5])', () => {
   // Minimal home graph: one home with one room and one OUTLET device assigned to LIGHT.
   const graph = {

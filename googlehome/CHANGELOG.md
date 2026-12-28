@@ -1,3 +1,7 @@
+## 0.2.8
+
+- The device list now shows one entry when Google Home repeats an identical device record within a home.
+
 ## 0.2.7
 
 - In Heat·Cool, a thermostat shows and sets its range: Heat to and Cool to, instead of a single Target that read 0°.

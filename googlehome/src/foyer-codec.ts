@@ -502,12 +502,27 @@ export function parseGetHomeGraph(json: unknown): HomeGraph {
     // Devices: [6]
     const devsArr = arrAt(home, 6);
     if (devsArr != null) {
+      // Keep each home block independent, even when the response repeats a home ID.
+      const seenDevices = new Map<string, JsonArr | Set<string>>();
       for (const devEl of devsArr) {
         const rec = arr(devEl);
+        if (rec == null) continue;
         const key = arrAt(rec, 0); // [deviceId,[agentId,partnerId]]
         if (key == null) continue;
         const devId = strAt(key, 0);
         if (devId == null) continue;
+        // Only serialize repeated IDs. Compare the full wire record so even
+        // unparsed metadata and trait order distinguish otherwise similar rows.
+        const previous = seenDevices.get(devId);
+        if (previous == null) {
+          seenDevices.set(devId, rec);
+        } else {
+          const signatures = previous instanceof Set ? previous : new Set([JSON.stringify(previous)]);
+          if (Array.isArray(previous)) seenDevices.set(devId, signatures);
+          const signature = JSON.stringify(rec);
+          if (signatures.has(signature)) continue;
+          signatures.add(signature);
+        }
         const agentPair = arrAt(key, 1);
         const agentId = strAt(agentPair, 0);
         const partnerDeviceId = strAt(agentPair, 1);

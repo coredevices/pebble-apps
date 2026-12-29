@@ -467,6 +467,11 @@ static void prv_deinit(void) {
 }
 
 int main(void) {
+#ifdef PBL_TOUCH
+  // Third-party apps get no touch until they opt in: a tap or swipe left is Select, swiping right
+  // goes back.
+  app_touch_navigation_enable(true);
+#endif
   prv_init();
   app_event_loop();
   prv_deinit();

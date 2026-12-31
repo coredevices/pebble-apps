@@ -346,7 +346,7 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *d
   if (row == ROW_FAV) {
     GRect b = layer_get_bounds(cell);
 #ifdef PBL_COLOR
-    GColor star = GColorChromeYellow;
+    GColor star = g_invert_selection && menu_cell_layer_is_highlighted(cell) ? GColorBlack : GColorChromeYellow;
 #else
     GColor star = menu_cell_layer_is_highlighted(cell) ? GColorBlack : GColorWhite;
 #endif
@@ -380,7 +380,7 @@ static void mode_menu_open(void) {
   }
   action_menu_open(&(ActionMenuConfig) {
     .root_level = root,
-    .colors = { .background = PBL_IF_COLOR_ELSE(GColorDarkGray, GColorWhite), .foreground = PBL_IF_COLOR_ELSE(GColorWhite, GColorBlack) },
+    .colors = { .background = HILITE_COLOR, .foreground = HILITE_TEXT },
     .align = ActionMenuAlignCenter,
     .did_close = mode_menu_closed,
   });
@@ -441,6 +441,7 @@ void detail_reload(void) {
     return;
   }
   int selected = s_rows[menu_layer_get_selected_index(s_menu).row];
+  menu_layer_set_highlight_colors(s_menu, HILITE_COLOR, HILITE_TEXT);
   rebuild_rows();
   menu_layer_reload_data(s_menu);
   select_row(selected);
@@ -487,12 +488,12 @@ void detail_window_push(int index) {
       .select_click = select_click,
     });
     menu_layer_set_normal_colors(s_menu, BG_COLOR, GColorWhite);
-    menu_layer_set_highlight_colors(s_menu, HILITE_COLOR, PBL_IF_COLOR_ELSE(GColorWhite, GColorBlack));
 #ifdef PBL_ROUND
     menu_layer_set_center_focused(s_menu, true);
 #endif
     layer_add_child(root, menu_layer_get_layer(s_menu));
   }
+  menu_layer_set_highlight_colors(s_menu, HILITE_COLOR, HILITE_TEXT);
   // Click config is reset whenever a window is pushed, so set it every time.
   menu_layer_set_click_config_onto_window(s_menu, s_window);
   rebuild_rows();

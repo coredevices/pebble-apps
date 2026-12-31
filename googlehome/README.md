@@ -27,6 +27,10 @@ star a device in settings or turn the filter off to see all devices again.
 - On emery and gabbro, touch works too: drag to scroll, tap a row to select it and tap again to open it,
   swipe right to go back. On a level dial, drag up or down to change it and tap to send it.
 
+In Google Home settings, turn on **Invert selection** to show the selected device or control
+with black text on white. The setting is saved and defaults to off. Monochrome watches already
+use these colors for selection.
+
 The phone side (`pbw/src/pkjs/index.js`) reads this plugin's own `home/device` source and calls its
 actions with the device's `id`, so one row controls exactly one device. Favorites can be set on the watch
 or in the plugin's settings page; the plugin publishes them as the `favorite` property.
@@ -157,5 +161,5 @@ Run an existing manually-runnable Google Home household automation by name. This
 Read by Index and agents; `instanceId` values in the functions above come from these.
 
 - `home/home`: name, id
-- `home/device`: name, room, type, capabilities, favorite (shown first on the watch), hide_non_favorites (watch preference), online, on, brightness, color_temperature, volume, muted, locked, thermostat_mode, setpoint, setpoint_low, setpoint_high (Heat·Cool range), ambient_temperature
+- `home/device`: name, room, type, capabilities, favorite (shown first on the watch), hide_non_favorites (watch preference), invert_selection, online, on, brightness, color_temperature, volume, muted, locked, thermostat_mode, setpoint, setpoint_low, setpoint_high (Heat·Cool range), ambient_temperature
 - `home/automation`: name, manually_runnable, starters, actions

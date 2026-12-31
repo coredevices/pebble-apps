@@ -11,7 +11,7 @@ enum { KIND_GENERIC, KIND_LIGHT, KIND_OUTLET, KIND_SWITCH, KIND_THERMOSTAT, KIND
 enum {
   FLAG_ON = 1, FLAG_ONLINE = 2, FLAG_FAV = 4, FLAG_CAN_POWER = 8, FLAG_CAN_BRIGHT = 16,
   FLAG_CAN_CTEMP = 32, FLAG_CAN_VOLUME = 64, FLAG_CAN_LOCK = 128, FLAG_CAN_THERMO = 256,
-  FLAG_LOCKED = 512, FLAG_FAHRENHEIT = 1024, FLAG_CAN_SCENE = 2048,
+  FLAG_LOCKED = 512, FLAG_FAHRENHEIT = 1024, FLAG_CAN_SCENE = 2048, FLAG_INVERT_SELECTION = 4096,
 };
 enum { MODE_UNKNOWN, MODE_OFF, MODE_HEAT, MODE_COOL, MODE_ECO, MODE_AUTO };
 
@@ -41,7 +41,9 @@ void format_degrees(char *buf, size_t size, int tenths, bool fahrenheit);
 
 // theme
 #define BG_COLOR PBL_IF_COLOR_ELSE(GColorBlack, GColorBlack)
-#define HILITE_COLOR PBL_IF_COLOR_ELSE(GColorDarkGray, GColorWhite)
+extern bool g_invert_selection;
+#define HILITE_COLOR PBL_IF_COLOR_ELSE((g_invert_selection ? GColorWhite : GColorDarkGray), GColorWhite)
+#define HILITE_TEXT PBL_IF_COLOR_ELSE((g_invert_selection ? GColorBlack : GColorWhite), GColorBlack)
 #define DIM_COLOR PBL_IF_COLOR_ELSE(GColorLightGray, GColorWhite)
 
 // icons.c

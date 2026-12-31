@@ -46,6 +46,10 @@
     <label><input type="checkbox" id="hideNonFavorites"> Hide non-favorites on watch</label>
     <div id="favorites">Loading devices…</div>
 
+    <h2>Watch display</h2>
+    <label><input type="checkbox" id="invertSelection"> Invert selection</label>
+    <p class="hint">Show the selected row with black text on a white background.</p>
+
     <h2>Smart-lock PIN</h2>
     <p class="hint">Optional. Unlock uses this PIN only after Google Home returns its pinNeeded challenge.</p>
     <input id="pin" type="password" inputmode="numeric" placeholder="At least 4 digits" autocomplete="off">
@@ -129,6 +133,7 @@
     if (result.error) { say(result.error); return; }
     $('hideNonFavorites').checked = result.hideNonFavorites === true;
     showSignedIn(!!result.configured);
+    $('invertSelection').checked = result.invertSelection === true;
     say(result.configured
       ? connectedAs(result.email) + (result.pinConfigured ? ' Lock PIN saved.' : '')
       : 'Not connected.');
@@ -173,6 +178,20 @@
     } finally {
       googleSignInPending = false;
       $('googleSignIn').disabled = false;
+    }
+  };
+
+  $('invertSelection').onchange = async function () {
+    this.disabled = true;
+    try {
+      var result = await send({ type: 'setInvertSelection', enabled: this.checked });
+      if (result.error) throw new Error(result.error);
+      say('Watch display saved.');
+    } catch (error) {
+      this.checked = !this.checked;
+      say(error.message || String(error));
+    } finally {
+      this.disabled = false;
     }
   };
 

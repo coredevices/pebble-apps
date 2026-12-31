@@ -43,6 +43,7 @@
   <div id="signedIn" class="hidden">
     <h2>Favorites</h2>
     <p class="hint">Shown first in the Google Home app on your watch.</p>
+    <label><input type="checkbox" id="hideNonFavorites"> Hide non-favorites on watch</label>
     <div id="favorites">Loading devices…</div>
 
     <h2>Watch display</h2>
@@ -113,9 +114,24 @@
     });
   }
 
+  $('hideNonFavorites').onchange = async function () {
+    var checkbox = this;
+    checkbox.disabled = true;
+    try {
+      var result = await send({ type: 'setHideNonFavorites', enabled: checkbox.checked });
+      if (result.error) throw new Error(result.error);
+    } catch (error) {
+      checkbox.checked = !checkbox.checked;
+      say(error.message || String(error));
+    } finally {
+      checkbox.disabled = false;
+    }
+  };
+
   async function refresh() {
     var result = await send({ type: 'status' });
     if (result.error) { say(result.error); return; }
+    $('hideNonFavorites').checked = result.hideNonFavorites === true;
     showSignedIn(!!result.configured);
     $('invertSelection').checked = result.invertSelection === true;
     say(result.configured

@@ -2,8 +2,8 @@
 //
 // Reads this pbw's own plugin (home/device) with Pebble.subscribeToSource and sends one
 // AppMessage per device to the watch; the watch's controls come back as ops that become
-// Pebble.invokeAction calls on the same plugin, targeted by device id. Favorites live here,
-// in localStorage. The plugin re-reads home/device after every action, so the new state
+// Pebble.invokeAction calls on the same plugin, targeted by device id. The plugin publishes favorites
+// and the watch filter. The plugin re-reads home/device after every action, so the new state
 // arrives through onData; only rows that changed are re-sent.
 //
 // Each device's KEY is a hash of its id, the same across PKJS restarts, and the watch addresses
@@ -24,6 +24,8 @@ var FLAG = {
 var MODES = ['', 'off', 'heat', 'cool', 'eco', 'heatcool'];
 var MODE_LABEL = ['', 'Off', 'Heat', 'Cool', 'Eco', 'Heat·Cool'];
 
+var allDevices = null;
+var hideNonFavorites = false;
 var devices = [];      // sorted: { id, name, room, kind, caps, state... }
 var sentRows = [];     // JSON of each row sent and not known to have failed, to skip unchanged ones
 // FNV-1a, 31 bits, never 0. ponytail: two ids in one home colliding is ~1 in 10^6 at 48 devices;
@@ -115,10 +117,9 @@ function send(message, onAck, onFail) {
 function pump() {
   if (busy || outbox.length === 0) return;
   busy = true;
-  var item = outbox[0];
+  var item = outbox.shift();
   var attempts = 0;
   function done(callback) {
-    outbox.shift();
     busy = false;
     if (callback) callback();
     pump();
@@ -252,13 +253,23 @@ function rowFor(d, index, total) {
   };
 }
 
+function resetRows() {
+  outbox = outbox.filter(function (item) { return item.message.CMD !== CMD.DEVICE; });
+  sentRows = [];
+}
+
 function sendRows(force) {
+  var previous = devices;
+  // Reapply optimistic favorite changes and rollbacks before limiting watch rows.
+  if (allDevices) {
+    devices = (hideNonFavorites ? allDevices.filter(isFavorite) : allDevices).slice(0, MAX_DEVICES);
+  }
+  if (force || !devices.length || devices.length !== previous.length ||
+      devices.some(function (d, i) { return d.id !== previous[i].id; })) resetRows();
   if (devices.length === 0) {
-    sentRows = [];
-    send({ CMD: CMD.DEVICE, INDEX: 0, TOTAL: 0, STATUS: 'No devices in your home' });
+    send({ CMD: CMD.DEVICE, INDEX: 0, TOTAL: 0, STATUS: hideNonFavorites ? 'No favorites. Add some in settings.' : 'No devices in your home' });
     return;
   }
-  if (force || sentRows.length !== devices.length) sentRows = [];
   devices.forEach(function (d, i) {
     var row = rowFor(d, i, devices.length);
     var json = JSON.stringify(row);
@@ -274,7 +285,9 @@ var STATE_FIELDS = ['online', 'on', 'brightness', 'ctemp', 'volume', 'locked', '
 function onDevices(instances) {
   var previous = {};
   devices.forEach(function (d) { previous[d.id] = d; });
-  devices = (instances || []).map(function (instance) {
+  var first = instances && instances[0];
+  hideNonFavorites = !!first && bool((first.properties || {}).hide_non_favorites) === true;
+  allDevices = (instances || []).map(function (instance) {
     var d = deviceFrom(instance);
     // A read whose live-state call failed lists devices without state: keep what we last knew,
     // for one update only.
@@ -288,7 +301,7 @@ function onDevices(instances) {
     return d;
   }).sort(function (a, b) {
     return a.room.localeCompare(b.room) || a.name.localeCompare(b.name);
-  }).slice(0, MAX_DEVICES);
+  });
   sendRows(false);
 }
 
@@ -304,7 +317,8 @@ function onSourceError(err) {
     send({ CMD: CMD.TOAST, STATUS: clip(ERROR_TEXT[err && err.code] || 'Could not refresh', 39) });
     return;
   }
-  sentRows = [];
+  allDevices = null;
+  resetRows();
   send({ CMD: CMD.DEVICE, INDEX: 0, TOTAL: 0, STATUS: clip(ERROR_TEXT[err && err.code] || (err && err.message) || 'Google Home unavailable', 63) });
 }
 
@@ -462,7 +476,7 @@ Pebble.addEventListener('appmessage', function (e) {
   var p = (e && e.payload) || {};
   if (p.CMD === CMD.HELLO) {
     start();
-    if (devices.length || sentRows.length) sendRows(true);
+    if (allDevices) sendRows(true);
   } else if (p.CMD === CMD.ACT) {
     act(p.KEY, p.OP, p.VALUE);
   }

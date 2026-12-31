@@ -8,9 +8,13 @@ Sign in with Google in plugin settings and choose a home. Build: see the [reposi
 
 ## Watchapp
 
-The same pbw is a watchapp for emery, flint and gabbro. It lists every device: **Favorites** first, then
+The same pbw is a watchapp for emery, flint and gabbro. By default it lists every device: **Favorites** first, then
 one section per room, each row with an icon, name and state (on/off and brightness, lock state,
 thermostat temperature and mode, Offline).
+
+Enable **Hide non-favorites on watch** under **Favorites** in plugin settings to show only starred
+devices. The watch applies its 48-device limit after filtering. If you remove the last favorite,
+star a device in settings or turn the filter off to see all devices again.
 
 - **SELECT** opens a device: Power, Brightness, Warmth, Volume, Target temperature (Heat to and Cool to in Heat·Cool) and Mode, Lock, and
   Favorite, as its capabilities allow. Level rows open a full-screen dial: UP/DOWN change it, and it's sent
@@ -157,5 +161,5 @@ Run an existing manually-runnable Google Home household automation by name. This
 Read by Index and agents; `instanceId` values in the functions above come from these.
 
 - `home/home`: name, id
-- `home/device`: name, room, type, capabilities, favorite (shown first on the watch), invert_selection, online, on, brightness, color_temperature, volume, muted, locked, thermostat_mode, setpoint, setpoint_low, setpoint_high (Heat·Cool range), ambient_temperature
+- `home/device`: name, room, type, capabilities, favorite (shown first on the watch), hide_non_favorites (watch preference), invert_selection, online, on, brightness, color_temperature, volume, muted, locked, thermostat_mode, setpoint, setpoint_low, setpoint_high (Heat·Cool range), ambient_temperature
 - `home/automation`: name, manually_runnable, starters, actions

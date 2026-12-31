@@ -114,6 +114,10 @@
             "capabilities": [
               "longText"
             ],
+            "hide_non_favorites": [
+              "boolean",
+              "shortText"
+            ],
             "favorite": [
               "boolean",
               "shortText"

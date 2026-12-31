@@ -1,6 +1,10 @@
-## 0.2.9
+## 0.2.10
 
 - Turn on Invert selection in Google Home settings to show selected devices and controls in black on white.
+
+## 0.2.9
+
+- Turn on Hide non-favorites in settings to show only favorite devices on your watch.
 
 ## 0.2.8
 

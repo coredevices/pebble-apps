@@ -11,7 +11,7 @@
     h2 { font-size: 16px; margin: 24px 0 8px; }
     p { line-height: 1.4; }
     .hint { font-size: 13px; opacity: .72; margin-top: 0; }
-    input { box-sizing: border-box; width: 100%; padding: 10px 12px; margin-bottom: 8px;
+    input[type="password"] { box-sizing: border-box; width: 100%; padding: 10px 12px; margin-bottom: 8px;
             font-size: 15px; border-radius: 8px; border: 1px solid rgba(128,128,128,.4);
             background: transparent; color: inherit; }
     button { padding: 10px 16px; margin: 4px 6px 4px 0; font-size: 15px; border-radius: 8px;
@@ -43,6 +43,7 @@
   <div id="signedIn" class="hidden">
     <h2>Favorites</h2>
     <p class="hint">Shown first in the Google Home app on your watch.</p>
+    <label><input type="checkbox" id="hideNonFavorites"> Hide non-favorites on watch</label>
     <div id="favorites">Loading devices…</div>
 
     <h2>Smart-lock PIN</h2>
@@ -109,9 +110,24 @@
     });
   }
 
+  $('hideNonFavorites').onchange = async function () {
+    var checkbox = this;
+    checkbox.disabled = true;
+    try {
+      var result = await send({ type: 'setHideNonFavorites', enabled: checkbox.checked });
+      if (result.error) throw new Error(result.error);
+    } catch (error) {
+      checkbox.checked = !checkbox.checked;
+      say(error.message || String(error));
+    } finally {
+      checkbox.disabled = false;
+    }
+  };
+
   async function refresh() {
     var result = await send({ type: 'status' });
     if (result.error) { say(result.error); return; }
+    $('hideNonFavorites').checked = result.hideNonFavorites === true;
     showSignedIn(!!result.configured);
     say(result.configured
       ? connectedAs(result.email) + (result.pinConfigured ? ' Lock PIN saved.' : '')

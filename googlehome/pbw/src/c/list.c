@@ -83,7 +83,7 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *d
   int x = inset + 2 * r + 8;
   int w = b.size.w - x - PBL_IF_ROUND_ELSE(inset, 4);
   bool online = d->flags & FLAG_ONLINE;
-  graphics_context_set_text_color(ctx, hi ? PBL_IF_COLOR_ELSE(GColorWhite, GColorBlack) : GColorWhite);
+  graphics_context_set_text_color(ctx, hi ? HILITE_TEXT : GColorWhite);
   bool status = d->status[0] && (PBL_IF_ROUND_ELSE(hi, true));
   int name_y = status ? b.size.h / 2 - 22 : b.size.h / 2 - 14;
   graphics_draw_text(ctx, d->name, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD), GRect(x, name_y, w, 22),
@@ -91,7 +91,8 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *d
   if (status) {
     GColor c = hi ? PBL_IF_COLOR_ELSE(GColorLightGray, GColorBlack) : online ? DIM_COLOR : PBL_IF_COLOR_ELSE(GColorDarkGray, GColorWhite);
 #ifdef PBL_COLOR
-    if (online && (d->flags & (FLAG_ON | FLAG_LOCKED))) c = kind_accent(d);
+    if (hi && g_invert_selection) c = GColorBlack;
+    else if (online && (d->flags & (FLAG_ON | FLAG_LOCKED))) c = kind_accent(d);
 #endif
     graphics_context_set_text_color(ctx, c);
     graphics_draw_text(ctx, d->status, fonts_get_system_font(FONT_KEY_GOTHIC_14), GRect(x, name_y + 20, w, 18),
@@ -169,6 +170,7 @@ void list_toast_detach(void) {
 
 void list_reload(void) {
   if (!s_menu) return;
+  menu_layer_set_highlight_colors(s_menu, HILITE_COLOR, HILITE_TEXT);
   rebuild_sections();
   bool empty = g_count <= 0;
   layer_set_hidden(menu_layer_get_layer(s_menu), empty);
@@ -194,7 +196,6 @@ static void window_load(Window *window) {
     .select_long_click = select_long,
   });
   menu_layer_set_normal_colors(s_menu, BG_COLOR, GColorWhite);
-  menu_layer_set_highlight_colors(s_menu, HILITE_COLOR, PBL_IF_COLOR_ELSE(GColorWhite, GColorBlack));
 #ifdef PBL_ROUND
   menu_layer_set_center_focused(s_menu, true);
 #endif

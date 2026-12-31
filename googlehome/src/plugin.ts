@@ -16,6 +16,7 @@ const KEY_LOCK_PIN = 'lock_pin';
 // Captured by the settings page with Pebble.webSignIn on Google's EmbeddedSetup page.
 const KEY_OAUTH_TOKEN = 'oauth_token';
 const KEY_ACCOUNT_EMAIL = 'account_email';
+const KEY_INVERT_SELECTION = 'invertSelection';
 const SOURCES = ['home/home', 'home/device', 'home/automation'];
 
 globalThis.coreHost = {
@@ -109,6 +110,14 @@ function pluginError(error: unknown): { code: string; message: string } {
   return { code: 'PLUGIN_UNAVAILABLE', message };
 }
 
+function invertSelection(): boolean {
+  try {
+    return localStorage.getItem(KEY_INVERT_SELECTION) === 'true';
+  } catch {
+    return false;
+  }
+}
+
 function shortText(value: unknown) {
   return { shortText: { text: String(value) } };
 }
@@ -148,6 +157,7 @@ async function deviceInstances(foyer: FoyerClient) {
       // Devices still list without their live state.
     }
   }
+  const inverted = invertSelection();
   const byId = new Map(states.map((state) => [state.id, state]));
   const favs = new Set(favorites());
   return graph.devices.map((device) => {
@@ -156,6 +166,7 @@ async function deviceInstances(foyer: FoyerClient) {
       name: shortText(device.name),
       room: shortText(device.roomName ?? 'Unassigned'),
       type: shortText(effectiveType(device)),
+      invert_selection: booleanReading(inverted),
       capabilities: longText(Array.from(device.capabilities).join(', ')),
       favorite: booleanReading(favs.has(device.id)),
     };
@@ -302,6 +313,7 @@ Pebble.registerConfigHandler(async function (message: any, respond: any) {
         respond({
           configured: notBlank(await host.secretGet(KEY_MASTER_TOKEN)) != null || notBlank(await host.secretGet(KEY_OAUTH_TOKEN)) != null,
           hasMasterToken: notBlank(await host.secretGet(KEY_MASTER_TOKEN)) != null,
+          invertSelection: invertSelection(),
           pinConfigured: notBlank(await host.secretGet(KEY_LOCK_PIN)) != null,
           email: notBlank(await host.secretGet(KEY_ACCOUNT_EMAIL)),
         });
@@ -323,6 +335,11 @@ Pebble.registerConfigHandler(async function (message: any, respond: any) {
         respond({ ok: true, configured: true, hasMasterToken: true, email: exchanged.email, homes: graph.homes.length, devices: graph.devices.length });
         return;
       }
+      case 'setInvertSelection':
+        localStorage.setItem(KEY_INVERT_SELECTION, String(message.enabled === true));
+        Pebble.refreshSources(['home/device']);
+        respond({ ok: true });
+        return;
       case 'setPin': {
         const pin = normalizePasscode(String(message.pin ?? ''));
         await passcodeStore.set(pin);

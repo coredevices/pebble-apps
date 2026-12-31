@@ -1,3 +1,7 @@
+## 0.2.9
+
+- Turn on Invert selection in Google Home settings to show selected devices and controls in black on white.
+
 ## 0.2.8
 
 - The device list now shows one entry when Google Home repeats an identical device record within a home.

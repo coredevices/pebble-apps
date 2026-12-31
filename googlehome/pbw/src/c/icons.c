@@ -109,21 +109,24 @@ void draw_device_badge(GContext *ctx, GPoint center, int radius, const Device *d
   bool active = is_active(d);
   GColor glyph;
 #ifdef PBL_COLOR
-  graphics_context_set_fill_color(ctx, active ? kind_accent(d) : highlighted ? GColorBlack : GColorDarkGray);
-  graphics_fill_circle(ctx, center, radius);
-  glyph = active ? GColorBlack : (d->flags & FLAG_ONLINE) ? GColorWhite : GColorLightGray;
-#else
-  GColor fg = highlighted ? GColorBlack : GColorWhite;
-  graphics_context_set_fill_color(ctx, fg);
-  graphics_context_set_stroke_color(ctx, fg);
-  if (active) {
+  if (!(highlighted && g_invert_selection)) {
+    graphics_context_set_fill_color(ctx, active ? kind_accent(d) : highlighted ? GColorBlack : GColorDarkGray);
     graphics_fill_circle(ctx, center, radius);
-  } else {
-    graphics_context_set_stroke_width(ctx, 1);
-    graphics_draw_circle(ctx, center, radius);
-  }
-  glyph = active ? (highlighted ? GColorWhite : GColorBlack) : fg;
+    glyph = active ? GColorBlack : (d->flags & FLAG_ONLINE) ? GColorWhite : GColorLightGray;
+  } else
 #endif
+  {
+    GColor fg = highlighted ? GColorBlack : GColorWhite;
+    graphics_context_set_fill_color(ctx, fg);
+    graphics_context_set_stroke_color(ctx, fg);
+    if (active) {
+      graphics_fill_circle(ctx, center, radius);
+    } else {
+      graphics_context_set_stroke_width(ctx, 1);
+      graphics_draw_circle(ctx, center, radius);
+    }
+    glyph = active ? (highlighted ? GColorWhite : GColorBlack) : fg;
+  }
   graphics_context_set_stroke_color(ctx, glyph);
   graphics_context_set_fill_color(ctx, glyph);
   graphics_context_set_stroke_width(ctx, S(2) | 1);

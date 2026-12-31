@@ -19,7 +19,7 @@ var OP = { POWER: 1, BRIGHT: 2, CTEMP: 3, VOLUME: 4, SETPT: 5, MODE: 6, LOCK: 7,
 var KIND = { GENERIC: 0, LIGHT: 1, OUTLET: 2, SWITCH: 3, THERMOSTAT: 4, LOCK: 5, SPEAKER: 6, TV: 7, FAN: 8 };
 var FLAG = {
   ON: 1, ONLINE: 2, FAV: 4, CAN_POWER: 8, CAN_BRIGHT: 16, CAN_CTEMP: 32, CAN_VOLUME: 64,
-  CAN_LOCK: 128, CAN_THERMO: 256, LOCKED: 512, FAHRENHEIT: 1024, CAN_SCENE: 2048
+  CAN_LOCK: 128, CAN_THERMO: 256, LOCKED: 512, FAHRENHEIT: 1024, CAN_SCENE: 2048, INVERT_SELECTION: 4096
 };
 var MODES = ['', 'off', 'heat', 'cool', 'eco', 'heatcool'];
 var MODE_LABEL = ['', 'Off', 'Heat', 'Cool', 'Eco', 'Heat·Cool'];
@@ -181,6 +181,7 @@ function deviceFrom(instance) {
     kind: kindOf(text(p.type), caps),
     caps: caps,
     favorite: mock ? favorites().indexOf(instance.instanceId) >= 0 : bool(p.favorite),
+    invertSelection: bool(p.invert_selection) === true,
     hasState: p.online != null || p.on != null || p.locked != null || p.setpoint != null || p.setpoint_low != null,
     online: caps.scene || bool(p.online) !== false,
     on: bool(p.on),
@@ -228,6 +229,7 @@ function rowFor(d, index, total) {
   if (d.caps.thermostat) flags |= FLAG.CAN_THERMO;
   if (d.caps.scene) flags |= FLAG.CAN_SCENE;
   if (d.locked) flags |= FLAG.LOCKED;
+  if (d.invertSelection) flags |= FLAG.INVERT_SELECTION;
   if (fahrenheit) flags |= FLAG.FAHRENHEIT;
   function tenths(c) { var v = toUnit(c); return v == null ? 0 : Math.round(v * 10); }
   return {

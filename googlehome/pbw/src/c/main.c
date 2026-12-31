@@ -2,6 +2,7 @@
 #include "googlehome.h"
 
 Device g_devices[MAX_DEVICES];
+bool g_invert_selection;
 int g_count = -1;
 char g_message[64] = "Loading…";
 static int s_total = -1;
@@ -70,6 +71,7 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
   copy_string(d->status, sizeof(d->status), iter, MESSAGE_KEY_STATUS);
   d->kind = int_of(iter, MESSAGE_KEY_KIND, KIND_GENERIC);
   d->flags = int_of(iter, MESSAGE_KEY_FLAGS, 0);
+  g_invert_selection = (d->flags & FLAG_INVERT_SELECTION) != 0;
   d->bright = int_of(iter, MESSAGE_KEY_BRIGHT, 0);
   d->ctemp = int_of(iter, MESSAGE_KEY_CTEMP, 0);
   d->volume = int_of(iter, MESSAGE_KEY_VOLUME, 0);

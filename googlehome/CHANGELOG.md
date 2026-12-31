@@ -1,3 +1,7 @@
+## 0.2.9
+
+- Turn on Hide non-favorites in settings to show only favorite devices on your watch.
+
 ## 0.2.8
 
 - The device list now shows one entry when Google Home repeats an identical device record within a home.

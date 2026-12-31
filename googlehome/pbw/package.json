@@ -1,7 +1,7 @@
 {
   "name": "googlehome",
   "author": "Core Devices",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "keywords": [
     "pebble-app"
   ],
@@ -113,6 +113,10 @@
             ],
             "capabilities": [
               "longText"
+            ],
+            "hide_non_favorites": [
+              "boolean",
+              "shortText"
             ],
             "favorite": [
               "boolean",

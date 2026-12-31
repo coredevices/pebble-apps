@@ -36,7 +36,13 @@ const passcodeStore: PasscodeStore = {
   },
 };
 
-// Favorite device ids, shown first on the watch. The watchapp's PKJS shares this localStorage.
+// Watch preferences are published with home/device.
+const KEY_HIDE_NON_FAVORITES = 'hideNonFavorites';
+
+function hideNonFavorites(): boolean {
+  return localStorage.getItem(KEY_HIDE_NON_FAVORITES) === 'true';
+}
+
 const KEY_FAVORITES = 'favorites';
 
 function favorites(): string[] {
@@ -150,6 +156,7 @@ async function deviceInstances(foyer: FoyerClient) {
   }
   const byId = new Map(states.map((state) => [state.id, state]));
   const favs = new Set(favorites());
+  const favoritesOnly = hideNonFavorites();
   return graph.devices.map((device) => {
     const state = byId.get(device.id);
     const properties: Record<string, unknown> = {
@@ -158,6 +165,7 @@ async function deviceInstances(foyer: FoyerClient) {
       type: shortText(effectiveType(device)),
       capabilities: longText(Array.from(device.capabilities).join(', ')),
       favorite: booleanReading(favs.has(device.id)),
+      hide_non_favorites: booleanReading(favoritesOnly),
     };
     if (typeof state?.online === 'boolean') properties.online = booleanReading(state.online);
     if (typeof state?.onOff === 'boolean') properties.on = booleanReading(state.onOff);
@@ -300,6 +308,7 @@ Pebble.registerConfigHandler(async function (message: any, respond: any) {
         return;
       case 'status':
         respond({
+          hideNonFavorites: hideNonFavorites(),
           configured: notBlank(await host.secretGet(KEY_MASTER_TOKEN)) != null || notBlank(await host.secretGet(KEY_OAUTH_TOKEN)) != null,
           hasMasterToken: notBlank(await host.secretGet(KEY_MASTER_TOKEN)) != null,
           pinConfigured: notBlank(await host.secretGet(KEY_LOCK_PIN)) != null,
@@ -344,6 +353,12 @@ Pebble.registerConfigHandler(async function (message: any, respond: any) {
             favorite: favs.has(device.id),
           })),
         });
+        return;
+      }
+      case 'setHideNonFavorites': {
+        localStorage.setItem(KEY_HIDE_NON_FAVORITES, String(message.enabled === true));
+        Pebble.refreshSources(['home/device']);
+        respond({ ok: true });
         return;
       }
       case 'setFavorite': {

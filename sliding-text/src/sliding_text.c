@@ -189,19 +189,32 @@ static void animation_update(struct Animation *animation, const AnimationProgres
   }
 }
 
-static void make_animation() {
-  s_data->animation = animation_create();
-  animation_set_duration(s_data->animation, ANIMATION_DURATION_INFINITE);
-                  // the animation will stop itself
-  static const struct AnimationImplementation s_animation_implementation = {
-    .update = animation_update,
-  };
-  animation_set_implementation(s_data->animation, &s_animation_implementation);
-  animation_schedule(s_data->animation);
+static void schedule_animation(void) {
+  // Reuse the animation each minute. Unscheduling stops it but does not free it.
+  if (!s_data->animation) {
+    Animation *animation = animation_create();
+    if (!animation) {
+      return;
+    }
+
+    // The animation will stop itself once all three rows are still.
+    static const struct AnimationImplementation s_animation_implementation = {
+      .update = animation_update,
+    };
+    if (!animation_set_duration(animation, ANIMATION_DURATION_INFINITE) ||
+        !animation_set_implementation(animation, &s_animation_implementation)) {
+      animation_destroy(animation);
+      return;
+    }
+    s_data->animation = animation;
+  }
+  if (!animation_is_scheduled(s_data->animation)) {
+    animation_schedule(s_data->animation);
+  }
 }
 
 static void handle_minute_tick(struct tm *tick_time, TimeUnits units_changed) {
-  make_animation();
+  schedule_animation();
 }
 
 static void layout_rows(void) {
@@ -253,7 +266,10 @@ static void handle_unobstructed_change(AnimationProgress progress, void *context
 static void handle_deinit(void) {
   tick_timer_service_unsubscribe();
   unobstructed_area_service_unsubscribe();
-  animation_unschedule(s_data->animation);
+  if (s_data->animation) {
+    animation_unschedule(s_data->animation);
+    animation_destroy(s_data->animation);
+  }
   for (int i = 0; i < 3; i++) {
     text_layer_destroy(s_data->rows[i].label);
   }
@@ -269,6 +285,7 @@ static void handle_deinit(void) {
 static void handle_init() {
   SlidingTextData *data = (SlidingTextData*)malloc(sizeof(SlidingTextData));
   s_data = data;
+  data->animation = NULL;
 
   data->render_state.next_hours = 0;
   data->render_state.next_minutes = 0;
@@ -340,7 +357,7 @@ static void handle_init() {
   layer_set_hidden(text_layer_get_layer(data->demo_label), true);
   layer_mark_dirty(window_layer);
 
-  make_animation();
+  schedule_animation();
 
   tick_timer_service_subscribe(MINUTE_UNIT, handle_minute_tick);
 

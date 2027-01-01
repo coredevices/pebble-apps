@@ -93,3 +93,9 @@ describe('Google Home watch filter', () => {
     expect(w.rows.at(-1)).toMatchObject({ KEY: lamp.KEY, TOTAL: 1 });
   });
 });
+
+it.each(['small', 'medium', 'large'])('clips long UTF-8 titles safely with %s text', size => {
+  const lamp = device('é'.repeat(15), 'Office', false);
+  lamp.properties.font_size = { shortText: { text: size } };
+  expect(watch().load([lamp])[0].NAME).toBe('é'.repeat(10) + '…');
+});

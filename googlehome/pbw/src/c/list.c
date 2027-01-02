@@ -49,11 +49,39 @@ static int16_t header_height(MenuLayer *menu, uint16_t section, void *ctx) {
   return 22;
 }
 
+typedef struct {
+  const char *title_key, *status_key;
+  int title_size, status_size;
+} RowFonts;
+
+static RowFonts row_fonts(const Device *d) {
+  switch (d->flags & (FLAG_FONT_SMALL | FLAG_FONT_LARGE)) {
+    case FLAG_FONT_SMALL:
+      // Gothic 14 is the smallest system Gothic face. Keep status regular.
+      return (RowFonts){ FONT_KEY_GOTHIC_14_BOLD, FONT_KEY_GOTHIC_14, 14, 14 };
+    case FLAG_FONT_LARGE:
+      return (RowFonts){ FONT_KEY_GOTHIC_24_BOLD, FONT_KEY_GOTHIC_18, 24, 18 };
+    default:
+      return (RowFonts){ FONT_KEY_GOTHIC_18_BOLD, FONT_KEY_GOTHIC_14, 18, 14 };
+  }
+}
+
+static int text_height(RowFonts fonts, bool status) {
+  // Two pixels between lines and four for Gothic descenders.
+  return fonts.title_size + (status ? 2 + fonts.status_size : 0) + 4;
+}
+
 static int16_t cell_height(MenuLayer *menu, MenuIndex *index, void *ctx) {
+  if (g_count <= 0) return 44;
+  const Device *d = &g_devices[device_at(index)];
 #ifdef PBL_ROUND
-  return menu_layer_is_index_selected(menu, index) ? 62 : 44;
+  bool selected = menu_layer_is_index_selected(menu, index);
+  int height = text_height(row_fonts(d), selected && d->status[0]);
+  return selected ? height + 24 : height + 22;
 #else
-  return layer_get_bounds(menu_layer_get_layer(menu)).size.h >= 200 ? 52 : 44;
+  int height = text_height(row_fonts(d), d->status[0] != 0) + 6;
+  // Leave room for the badge even when the title is the only line.
+  return (height < 36 ? 36 : height) + (layer_get_bounds(menu_layer_get_layer(menu)).size.h >= 200 ? 8 : 0);
 #endif
 }
 
@@ -77,7 +105,8 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *d
   const Device *d = &g_devices[device_at(index)];
   bool hi = menu_cell_layer_is_highlighted(cell);
   int inset = PBL_IF_ROUND_ELSE(hi ? 22 : 34, 6);
-  int r = b.size.h >= 50 ? 16 : 14;
+  // Keep the text column aligned across one- and two-line rows.
+  int r = PBL_IF_ROUND_ELSE(hi, layer_get_bounds(menu_layer_get_layer(s_menu)).size.h >= 200) ? 16 : 14;
   draw_device_badge(ctx, GPoint(inset + r, b.size.h / 2), r, d, hi);
 
   int x = inset + 2 * r + 8;
@@ -85,8 +114,10 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *d
   bool online = d->flags & FLAG_ONLINE;
   graphics_context_set_text_color(ctx, hi ? HILITE_TEXT : GColorWhite);
   bool status = d->status[0] && (PBL_IF_ROUND_ELSE(hi, true));
-  int name_y = status ? b.size.h / 2 - 22 : b.size.h / 2 - 14;
-  graphics_draw_text(ctx, d->name, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD), GRect(x, name_y, w, 22),
+  RowFonts fonts = row_fonts(d);
+  int name_y = (b.size.h - text_height(fonts, status)) / 2 - 3;
+  graphics_draw_text(ctx, d->name, fonts_get_system_font(fonts.title_key),
+                     GRect(x, name_y, w, fonts.title_size + 4),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
   if (status) {
     GColor c = hi ? PBL_IF_COLOR_ELSE(GColorLightGray, GColorBlack) : online ? DIM_COLOR : PBL_IF_COLOR_ELSE(GColorDarkGray, GColorWhite);
@@ -95,7 +126,8 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *index, void *d
     else if (online && (d->flags & (FLAG_ON | FLAG_LOCKED))) c = kind_accent(d);
 #endif
     graphics_context_set_text_color(ctx, c);
-    graphics_draw_text(ctx, d->status, fonts_get_system_font(FONT_KEY_GOTHIC_14), GRect(x, name_y + 20, w, 18),
+    graphics_draw_text(ctx, d->status, fonts_get_system_font(fonts.status_key),
+                       GRect(x, name_y + fonts.title_size + 2, w, fonts.status_size + 4),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
   }
 }

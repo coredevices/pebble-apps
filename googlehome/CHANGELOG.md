@@ -1,3 +1,7 @@
+## 0.2.11
+
+- Choose Small, Medium or Large text for the watch device list in Google Home settings.
+
 ## 0.2.10
 
 - Turn on Invert selection in Google Home settings to show selected devices and controls in black on white.

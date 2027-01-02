@@ -77,3 +77,48 @@ test('ignore fake headings and keep multiline notes and metadata inside their li
   const result = plugin.insertDailyNote(file, 'a\n## b\n- c', args, {tag:'inbox', includeLocation:true}, now);
   assert.equal(result, file + '\n\n## 2026-11-04\n- (09:43) a #inbox\n  ## b\n  - c\n  [location:: geo:1,2]\n');
 });
+
+function largeVault() {
+  plugin.saveConfig({ noteMode: 'append', selectedNotePath: 'Deleted.md' });
+  let reads = 0;
+  const file = (lastModified, heading) => ({
+    kind: 'file',
+    async getFile() {
+      return { lastModified, async text() { reads++; return '# ' + heading; } };
+    },
+  });
+  const directory = entries => ({ kind: 'directory', async *entries() { yield* entries; } });
+  const archive = Array.from({ length: 2001 }, (_, i) => [i + '.md', file(i + 10, 'Archive')]);
+  const root = directory([
+    ['Early-Needle.md', file(1, 'Early')],
+    ['Folder', directory([['Archive', directory(archive)]])],
+    ['.trash', directory([['Hidden.md', file(5000, 'Hidden')]])],
+    ['Latest.MD', file(3000, 'Needle heading')],
+    ['Later', directory([['Old-Needle.md', file(2, 'Old')]])],
+  ]);
+  root.getFileHandle = async name => {
+    assert.equal(name, 'Deleted.md');
+    throw Object.assign(new Error('Deleted'), { name: 'NotFoundError' });
+  };
+  return { root, reads: () => reads };
+}
+
+test('recent notes rank a late root file ahead of a nested archive with over 2000 notes', async () => {
+  const vault = largeVault();
+  const { notes, selectedMissing } = await plugin.listRecentNotes(vault.root, '');
+  assert.equal(selectedMissing, true);
+  assert.deepStrictEqual(Array.from(notes, note => note.path), [
+    'Latest.MD',
+    ...Array.from({ length: 9 }, (_, i) => 'Folder/Archive/' + (2000 - i) + '.md'),
+  ]);
+  assert.equal(vault.reads(), 10);
+});
+
+test('filter combines recent headings with old paths before and after the large archive', async () => {
+  const vault = largeVault();
+  const { notes } = await plugin.listRecentNotes(vault.root, '  NEEDLE ');
+  assert.deepStrictEqual(Array.from(notes, note => note.path), [
+    'Latest.MD', 'Later/Old-Needle.md', 'Early-Needle.md',
+  ]);
+  assert.ok(vault.reads() <= 200);
+});

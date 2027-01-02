@@ -1,7 +1,7 @@
 {
   "name": "obsidian",
   "author": "Core Devices",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "scripts": { "test": "node --test plugin.test.cjs" },
   "pebble": {
     "displayName": "Obsidian/Markdown Notes",

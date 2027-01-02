@@ -93,3 +93,15 @@ describe('Google Home watch filter', () => {
     expect(w.rows.at(-1)).toMatchObject({ KEY: lamp.KEY, TOTAL: 1 });
   });
 });
+
+it('keeps rooms together and sorts new or changed IDs by name after ranked favorites', () => {
+  const w = watch();
+  const lamp = device('Renamed', 'Office', true, true);
+  lamp.properties.sort_order = { numericValue: { value: 3 } };
+  const items = [device('Fan', 'Office', true, true), device('Desk', 'Office', true), lamp,
+    device('Door', 'Den', true), device('Blind', 'Office', false)];
+  expect(w.load(items).map(row => row.NAME)).toEqual(['Door', 'Renamed', 'Desk', 'Fan']);
+  delete items[0].properties.hide_non_favorites;
+  delete lamp.properties.sort_order;
+  expect(w.load(items).map(row => row.NAME)).toEqual(['Door', 'Blind', 'Desk', 'Fan', 'Renamed']);
+});

@@ -46,13 +46,31 @@ function hideNonFavorites(): boolean {
 
 const KEY_FAVORITES = 'favorites';
 
-function favorites(): string[] {
+function storedIds(key: string): string[] {
   try {
-    const parsed = JSON.parse(localStorage.getItem(KEY_FAVORITES) ?? '[]');
+    const parsed = JSON.parse(localStorage.getItem(key) ?? '[]');
     return Array.isArray(parsed) ? parsed.filter((id) => typeof id === 'string') : [];
   } catch {
     return [];
   }
+}
+
+function favorites() {
+  return storedIds(KEY_FAVORITES);
+}
+
+type OrderKind = 'device' | 'automation';
+
+function ranks(kind: OrderKind) {
+  return new Map(storedIds(kind + 'Order').map((id, index) => [id, index + 1]));
+}
+
+function ordered<T extends { id: string; name: string; room?: string }>(items: T[], kind: OrderKind) {
+  const rank = ranks(kind);
+  return items.slice().sort((a, b) =>
+    (a.room ?? '').localeCompare(b.room ?? '') ||
+    (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity) ||
+    a.name.localeCompare(b.name));
 }
 
 function setFavorite(id: string, favorite: boolean) {
@@ -167,6 +185,7 @@ async function deviceInstances(foyer: FoyerClient) {
   const byId = new Map(states.map((state) => [state.id, state]));
   const favs = new Set(favorites());
   const favoritesOnly = hideNonFavorites();
+  const rank = ranks('device');
   return graph.devices.map((device) => {
     const state = byId.get(device.id);
     const properties: Record<string, unknown> = {
@@ -178,6 +197,8 @@ async function deviceInstances(foyer: FoyerClient) {
       favorite: booleanReading(favs.has(device.id)),
       hide_non_favorites: booleanReading(favoritesOnly),
     };
+    const position = rank.get(device.id);
+    if (position != null) properties.sort_order = numberReading(position);
     if (typeof state?.online === 'boolean') properties.online = booleanReading(state.online);
     if (typeof state?.onOff === 'boolean') properties.on = booleanReading(state.onOff);
     if (typeof state?.brightnessPct === 'number') properties.brightness = numberReading(state.brightnessPct, '%', 0, 100);
@@ -195,7 +216,7 @@ async function deviceInstances(foyer: FoyerClient) {
 }
 
 async function automationInstances(foyer: FoyerClient) {
-  return (await foyer.listAutomations()).map((automation) => ({
+  return ordered(await foyer.listAutomations(), 'automation').map((automation) => ({
     instanceId: automation.id,
     properties: {
       name: shortText(automation.name),
@@ -363,13 +384,35 @@ Pebble.registerConfigHandler(async function (message: any, respond: any) {
         const graph = await (await client()).getHomeGraph();
         const favs = new Set(favorites());
         respond({
-          devices: graph.devices.map((device) => ({
+          devices: ordered(graph.devices.map((device) => ({
             id: device.id,
             name: device.name,
             room: device.roomName ?? 'Unassigned',
             favorite: favs.has(device.id),
-          })),
+          })), 'device'),
         });
+        return;
+      }
+      case 'automations': {
+        const items = await (await client()).listAutomations();
+        respond({ automations: ordered(items, 'automation').map(({ id, name }) => ({ id, name })) });
+        return;
+      }
+      case 'setOrder': {
+        const { kind, ids } = message;
+        if ((kind !== 'device' && kind !== 'automation') || !Array.isArray(ids) ||
+            !ids.every((id) => typeof id === 'string' && id.length > 0) || new Set(ids).size !== ids.length) {
+          respond({ error: 'Invalid order.' });
+          return;
+        }
+        localStorage.setItem(kind + 'Order', JSON.stringify(ids));
+        try {
+          await Pebble.refreshSources(['home/' + kind]);
+        } catch {
+          respond({ ok: true, warning: 'Order saved. Refresh failed. Changes will appear on the next update.' });
+          return;
+        }
+        respond({ ok: true });
         return;
       }
       case 'setHideNonFavorites': {

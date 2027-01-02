@@ -29,6 +29,10 @@
            border-bottom: 1px solid rgba(128,128,128,.18); }
     .fav button { margin: 0; padding: 4px 8px; font-size: 22px; line-height: 1; background: none;
                   color: #ff6b00; }
+    .fav span { flex: 1; overflow-wrap: anywhere; }
+    .fav .handle { touch-action: none; user-select: none; cursor: grab; color: inherit;
+                   min-width: 44px; min-height: 44px; margin-right: 6px; }
+    .dragging { background: rgba(255,107,0,.2); }
   </style>
 </head>
 <body>
@@ -44,7 +48,14 @@
     <h2>Favorites</h2>
     <p class="hint">Shown first in the Google Home app on your watch.</p>
     <label><input type="checkbox" id="hideNonFavorites"> Hide non-favorites on watch</label>
+    <p class="hint">Hold and slide ≡ within a room or the automation list. You can also use the up and down arrow keys.</p>
     <div id="favorites">Loading devices…</div>
+    <button class="secondary" id="deviceReset" disabled>Reset device order</button>
+
+    <h2>Automations</h2>
+    <p class="hint">Household automations are not shown on the watch.</p>
+    <div id="automations">Loading automations…</div>
+    <button class="secondary" id="automationReset" disabled>Reset automation order</button>
 
     <h2>Watch display</h2>
     <label><input type="checkbox" id="invertSelection"> Invert selection</label>
@@ -76,42 +87,141 @@
     $('disconnect').classList.toggle('hidden', !signedIn);
   }
 
-  async function loadFavorites() {
-    var box = $('favorites');
-    var result = await send({ type: 'devices' });
-    if (result.error) { box.textContent = result.error; return; }
-    var devices = result.devices.slice().sort(function (a, b) {
-      return a.room.localeCompare(b.room) || a.name.localeCompare(b.name);
-    });
-    box.replaceChildren();
-    if (devices.length === 0) { box.textContent = 'No devices in your home.'; return; }
-    var room = null;
-    devices.forEach(function (device) {
-      if (device.room !== room) {
-        room = device.room;
-        var heading = document.createElement('div');
-        heading.className = 'room';
-        heading.textContent = room;
-        box.appendChild(heading);
-      }
-      var row = document.createElement('div'), name = document.createElement('span'), star = document.createElement('button');
-      row.className = 'fav';
-      name.textContent = device.name;
-      function draw() {
-        star.textContent = device.favorite ? '★' : '☆';
-        star.setAttribute('aria-label', (device.favorite ? 'Remove ' : 'Add ') + device.name + (device.favorite ? ' from' : ' to') + ' favorites');
-        star.setAttribute('aria-pressed', String(device.favorite));
-      }
-      star.onclick = async function () {
-        device.favorite = !device.favorite;
-        draw();
-        var saved = await send({ type: 'setFavorite', id: device.id, favorite: device.favorite });
-        if (saved.error) { device.favorite = !device.favorite; draw(); say(saved.error); }
-      };
+  function favoriteButton(device) {
+    var star = document.createElement('button');
+    function draw() {
+      star.textContent = device.favorite ? '★' : '☆';
+      star.setAttribute('aria-label', (device.favorite ? 'Remove ' : 'Add ') + device.name + (device.favorite ? ' from' : ' to') + ' favorites');
+      star.setAttribute('aria-pressed', String(device.favorite));
+    }
+    star.onclick = async function () {
+      device.favorite = !device.favorite;
       draw();
-      row.append(name, star);
-      box.appendChild(row);
-    });
+      var saved = await send({ type: 'setFavorite', id: device.id, favorite: device.favorite });
+      if (saved.error) { device.favorite = !device.favorite; draw(); say(saved.error); }
+    };
+    draw();
+    return star;
+  }
+
+  function sortable(box, kind, items) {
+    var reset = $(kind + 'Reset'), saving = false, drag = null;
+    var rows;
+
+    function render() {
+      box.replaceChildren();
+      var room;
+      rows = items.map(function (item, index) {
+        if (item.room !== room) {
+          room = item.room;
+          var heading = document.createElement('div');
+          heading.className = 'room';
+          heading.textContent = room;
+          box.appendChild(heading);
+        }
+        var row = document.createElement('div'), name = document.createElement('span');
+        var handle = document.createElement('button');
+        row.className = 'fav';
+        name.textContent = item.name;
+        handle.className = 'handle';
+        handle.textContent = '≡';
+        handle.setAttribute('aria-label', 'Move ' + item.name + ' up or down');
+        handle.onpointerdown = function (event) {
+          if (saving || drag || event.button !== 0) return;
+          box.setPointerCapture(event.pointerId);
+          drag = { pointer: event.pointerId, from: index, to: index };
+          row.classList.add('dragging');
+        };
+        handle.onkeydown = function (event) {
+          if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+          event.preventDefault();
+          var to = index + (event.key === 'ArrowUp' ? -1 : 1);
+          if (saving || drag || !items[to] || items[to].room !== item.room) return;
+          return move(index, to, true);
+        };
+        row.append(handle, name);
+        if (kind === 'device') row.appendChild(favoriteButton(item));
+        box.appendChild(row);
+        return row;
+      });
+    }
+
+    async function save(next, resetOrder, focus) {
+      saving = reset.disabled = true;
+      var previous = items;
+      items = next;
+      render();
+      try {
+        var result = await send({ type: 'setOrder', kind: kind,
+          ids: resetOrder ? [] : items.map(function (item) { return item.id; }) });
+        if (result.error) throw new Error(result.error);
+        if (result.warning) say(result.warning);
+      } catch (error) {
+        items = previous;
+        render();
+        say(error.message || String(error));
+      } finally {
+        saving = reset.disabled = false;
+        if (focus != null) rows[focus].firstChild.focus();
+      }
+    }
+
+    function move(from, to, keyboard) {
+      var next = items.slice();
+      next.splice(to, 0, next.splice(from, 1)[0]);
+      return save(next, false, keyboard ? to : null);
+    }
+
+    box.onpointermove = function (event) {
+      if (!drag || event.pointerId !== drag.pointer) return;
+      var row = rows[drag.to], to = drag.to;
+      function midpoint(index) {
+        var rect = rows[index].getBoundingClientRect();
+        return (rect.top + rect.bottom) / 2;
+      }
+      var room = items[to].room;
+      while (to > 0 && items[to - 1].room === room && event.clientY < midpoint(to - 1)) to--;
+      while (to + 1 < rows.length && items[to + 1].room === room && event.clientY > midpoint(to + 1)) to++;
+      if (to === drag.to) return;
+      box.insertBefore(row, to < drag.to ? rows[to] : rows[to].nextSibling);
+      rows.splice(drag.to, 1);
+      rows.splice(to, 0, row);
+      drag.to = to;
+    };
+    box.onpointerup = box.onpointercancel = box.onlostpointercapture = function (event) {
+      if (!drag || event.pointerId !== drag.pointer) return;
+      var drop = drag;
+      drag = null;
+      if (event.type === 'pointerup' && drop.from !== drop.to) return move(drop.from, drop.to);
+      render();
+    };
+    reset.disabled = false;
+    reset.onclick = function () {
+      if (saving || drag) return;
+      return save(items.slice().sort(function (a, b) {
+        return (a.room || '').localeCompare(b.room || '') || a.name.localeCompare(b.name);
+      }), true);
+    };
+    render();
+  }
+
+  async function loadList(kind, box) {
+    var type = kind + 's';
+    $(kind + 'Reset').disabled = true;
+    box.textContent = 'Loading ' + type + '…';
+    try {
+      var result = await send({ type: type });
+      if (result.error) throw new Error(result.error);
+      if (!result[type].length) { box.textContent = 'No ' + type + ' in your home.'; return; }
+      sortable(box, kind, result[type]);
+    } catch (error) {
+      box.textContent = error.message || String(error);
+    }
+  }
+
+  function loadLists() {
+    loadList('device', $('favorites'));
+    loadList('automation', $('automations'));
   }
 
   $('hideNonFavorites').onchange = async function () {
@@ -138,7 +248,7 @@
       ? connectedAs(result.email) + (result.pinConfigured ? ' Lock PIN saved.' : '')
       : 'Not connected.');
     $('pin').value = '';
-    if (result.configured) loadFavorites().catch(function (e) { $('favorites').textContent = e.message || String(e); });
+    if (result.configured) loadLists();
   }
 
   $('googleSignIn').onclick = async function () {
@@ -171,7 +281,7 @@
         return;
       }
       showSignedIn(true);
-      loadFavorites().catch(function () {});
+      loadLists();
       say(connectedAs(connected.email) + ' ' + connected.homes + ' home(s), ' + connected.devices + ' device(s).');
     } catch (error) {
       say(error && error.message ? error.message : String(error));

@@ -1,7 +1,10 @@
 {
   "name": "Sliding Text",
   "author": "Pebble Technology",
-  "version": "1.0.2",
+  "version": "1.0.3",
+  "scripts": {
+    "test": "sh test/run.sh"
+  },
   "private": true,
   "keywords": [
     "pebble-app"

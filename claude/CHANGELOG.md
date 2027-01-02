@@ -1,3 +1,9 @@
+## 0.5.10
+
+- Watch apps can list Code sessions with their summary, activity, pinned and unread state. A starred chat is listed as pinned.
+- Watch apps can see which messages have pictures and fetch one, full size or small. Other files a Code session sent are listed by name.
+- Watch apps can read up to 200 Code session events in one request, with only the messages that say or show something.
+
 ## 0.5.9
 
 - Clarify when trusted devices block Duet. A previous refusal no longer labels an explicitly unprotected conversation as restricted.

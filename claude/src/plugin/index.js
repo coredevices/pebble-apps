@@ -337,11 +337,15 @@ function createService(storage, fetch, now) {
       headers['anthropic-client-app'] = 'com.anthropic.aibo.web';
     }
     if (path.endsWith('/completion')) headers.Accept = 'text/event-stream';
+    // The host returns a body as text, which spoils a picture, unless asked for bytes.
+    var binary = /\/files\/[^/]+\/(preview|thumbnail)$/.test(path);
+    if (binary) headers.Accept = 'image/*';
     var response;
     // Org, chat, session and server ids identify the user's chats and connectors.
-    var route = path.split('?')[0].replace(/\/(organizations|chat_conversations|sessions|channels|remote_servers)\/[^/]+/g, '/$1/:id');
+    var route = path.split('?')[0].replace(/\/(organizations|chat_conversations|sessions|channels|remote_servers)\/[^/]+/g, '/$1/:id')
+      .replace(/^\/api\/[^/]+\/files\/[^/]+/, '/api/:id/files/:id');
     try {
-      response = await fetch(ORIGIN + path, { method: method, headers: headers,
+      response = await fetch(ORIGIN + path, { method: method, headers: headers, responseType: binary ? 'arraybuffer' : undefined,
         body: body === undefined ? undefined : JSON.stringify(body) });
     } catch (e) {
       console.error('Claude ' + method + ' ' + route + ' failed: ' + String(e).split(path).join(route));
@@ -458,6 +462,13 @@ function createService(storage, fetch, now) {
         archived: kind === 'chat' ? row.is_archived === true : row.status === 'archived',
         url: ORIGIN + '/' + kind + '/' + id };
       if (kind === 'code' && row.security_tier === 'elevated') session.elevated = true;
+      session.pinned = kind === 'chat' ? row.is_starred === true : Array.isArray(row.tags) && row.tags.indexOf('ui:pinned') >= 0;
+      if (kind === 'code') {
+        session.summary = typeof row.status_line === 'string' ? row.status_line : '';
+        session.activity = row.worker_status === 'requires_action' || row.status_bucket === 'blocked' ? 'needs_input' :
+          row.worker_status === 'running' ? 'running' : 'idle';
+        session.unread = !!row.unread;
+      }
       return session;
     });
     sessions.sort(function (a, b) { return (Date.parse(b.updated_at) || 0) - (Date.parse(a.updated_at) || 0); });
@@ -503,40 +514,92 @@ function createService(storage, fetch, now) {
     }).filter(Boolean).join('\n');
   }
 
+  // The pictures in a Code message, those a tool returned included.
+  function pictures(content) {
+    if (!Array.isArray(content)) return [];
+    return content.reduce(function (all, block) {
+      if (block && block.type === 'image' && block.source && block.source.type === 'base64') return all.concat(block.source);
+      return block && block.type === 'tool_result' ? all.concat(pictures(block.content)) : all;
+    }, []);
+  }
+  // Files that are named in a message and kept elsewhere: a chat's, or those a Code session sent.
+  function imageFiles(files) {
+    return (Array.isArray(files) ? files : []).filter(function (f) { return f && (f.isImage === true || f.file_kind === 'image') && UUID.test(f.file_uuid); })
+      .map(function (f) { return f.file_uuid; });
+  }
+  // One picture by the reference history() gave: a file's id, or an event's sequence number and the picture's place in it.
+  async function picture(args) {
+    var state = await required(), ref = sessionRef(args.session_id), at = /^(\d{1,15})\/(\d{1,3})$/.exec(args.picture);
+    orgPath(state);
+    if (UUID.test(args.picture)) {
+      var response = await call(state, 'GET', '/api/' + state.org + '/files/' + args.picture + (args.small ? '/thumbnail' : '/preview'))
+        .catch(function (e) { throw e.code === 'NOT_FOUND' ? invalid('This picture is no longer available.') : e; });
+      var bytes = new Uint8Array(await response.arrayBuffer()), text = '';
+      for (var i = 0; i < bytes.length; i += 8192) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+      return {media_type: response.headers.get('content-type') || '', data: btoa(text)};
+    }
+    if (ref.kind !== 'code' || !at) throw invalid('Invalid picture.');
+    // A cursor returns the events before it.
+    var page = await json(state, '/v1/code/sessions/' + ref.id + '/events?limit=1&sort_order=desc' + cursorParam(String(Number(at[1]) + 1)));
+    var event = page && Array.isArray(page.data) && page.data[0];
+    var found = event && String(event.sequence_num) === at[1] && event.payload && event.payload.message &&
+      pictures(event.payload.message.content)[at[2]];
+    if (!found) throw invalid('This picture is no longer available.');
+    return {media_type: found.media_type, data: found.data};
+  }
+
   async function history(args) {
     var state = await required(), ref = sessionRef(args.session_id);
     orgPath(state);
     if (ref.kind !== 'code' && ref.kind !== 'chat') throw invalid('Choose a chat or Code session.');
-    var data = await detail(state, ref), messages = [], next = null;
+    // With events, one request: no session detail (so no title or status), and only messages with plain text, pictures or files.
+    var said = ref.kind === 'code' && args.events !== undefined, messages = [], next = null, newest = null;
+    if (said && !(Number.isInteger(args.events) && args.events >= 1 && args.events <= 200)) throw invalid('Ask for 1 to 200 events.');
+    var data = said ? {} : await detail(state, ref);
     if (ref.kind === 'chat') {
       var rows = Array.isArray(data.chat_messages) && data.chat_messages.length === 0 ? [] : chatBranch(data).messages;
       rows.forEach(function (row) {
         var structured = visibleText(row.content);
         var body = structured || row.text;
         var plain = structured ? visibleText(row.content, false) : row.text;
-        if (typeof body === 'string' && body) messages.push({id: row.uuid,
-          role: plain ? row.sender : 'tool', text: body, preview: plain || ''});
+        var images = imageFiles(row.files);
+        if (typeof body !== 'string') body = '';
+        if (!body && !images.length) return;
+        var message = {id: row.uuid, role: plain || !body ? row.sender : 'tool', text: body, preview: plain || ''};
+        if (images.length) message.images = images;
+        messages.push(message);
       });
     } else {
-      var page = await json(state, '/v1/code/sessions/' + ref.id + '/events?limit=40&sort_order=desc' + cursorParam(args.cursor));
+      var page = await json(state, '/v1/code/sessions/' + ref.id + '/events?limit=' + (said ? args.events : 40) + '&sort_order=desc' + cursorParam(args.cursor));
       if (!page || !Array.isArray(page.data)) throw unavailable();
       next = page.next_cursor || null;
       if (next !== null && typeof next !== 'string') throw unavailable();
+      if (page.data[0] && page.data[0].sequence_num !== undefined) newest = String(page.data[0].sequence_num);
       page.data.slice().reverse().forEach(function (event) {
         var payload = event && event.payload;
         if (!payload) return;
-        var role = payload.type, body = '', preview = '';
+        var role = payload.type, body = '', preview = '', images = [], files = [];
         if ((role === 'user' || role === 'assistant') && payload.message) {
           body = visibleText(payload.message.content);
           preview = visibleText(payload.message.content, false);
+          images = pictures(payload.message.content).map(function (_, i) { return event.sequence_num + '/' + i; });
+          var sent = payload.tool_use_result && payload.tool_use_result.attachments;
+          images = images.concat(imageFiles(sent));
+          files = (Array.isArray(sent) ? sent : []).filter(function (f) { return f && !f.isImage && typeof f.path === 'string'; })
+            .map(function (f) { return f.path.split('/').pop(); });
           if (body && !preview) role = 'tool';
         }
         else if (role === 'result' && typeof payload.result === 'string') body = payload.result;
         else if (role === 'system' && typeof payload.subtype === 'string') body = payload.subtype;
-        if (body) messages.push({id: String(event.id || event.event_id || event.sequence_num || payload.uuid || ''),
-          role: role, text: body, preview: preview});
+        if (!body && !images.length || said && !preview && !images.length && !files.length) return;
+        var message = {id: String(event.id || event.event_id || event.sequence_num || payload.uuid || ''),
+          role: role, text: body, preview: preview};
+        if (images.length) message.images = images;
+        if (files.length) message.files = files;
+        messages.push(message);
       });
     }
+    if (said) return {messages: messages, next_cursor: next, newest: newest};
     return {title: data.title || data.name || 'Untitled', messages: messages, next_cursor: next,
       status: ref.kind === 'code' ? [data.session_status || data.status, data.connection_status].filter(Boolean).join(' / ') :
         data.is_streaming ? 'Replying' : 'Chat'};
@@ -920,7 +983,8 @@ function createService(storage, fetch, now) {
     if (request && request.action === 'read_conversations') {
       if (!['chat', 'code'].includes(args.kind)) throw invalid('Choose chat or code.');
       if (args.session_id && sessionRef(args.session_id).kind !== args.kind) throw invalid('Invalid conversation.');
-      var page = args.session_id ? await history(args) : await list(await required(), args);
+      if (args.picture !== undefined && (typeof args.picture !== 'string' || !args.session_id)) throw invalid('Invalid picture.');
+      var page = args.picture ? await picture(args) : args.session_id ? await history(args) : await list(await required(), args);
       return {semanticResult: JSON.stringify(page)};
     }
     if (request && request.action === 'reply_to_conversation') {

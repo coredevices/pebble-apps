@@ -10,6 +10,9 @@ var MODES = ['new_chat', 'default_chat'];
 var KINDS = ['claude', 'code', 'duet'];
 var CHANNEL_ID = /^chan_[A-Za-z0-9_-]{1,120}$/;
 var DUET_PROJECT = '/v1/code/aibo/project?omit_timeline=true';
+// Chats Claude has upgraded refuse /completion with 409 conversation_upgraded and take messages here instead.
+var PERFORM_ACTION = '/claudeai-rpc/anthropic.bard.api.v1alpha.ConversationService/PerformAction';
+var UPGRADED = 'conversation_upgraded';
 // chat_id values that always start a new Claude chat; not usable as nicknames.
 var NEW_CHAT = ['new', 'new chat'];
 // chat_id values that always start a new Claude Code session on the environment chosen in settings.
@@ -336,6 +339,12 @@ function createService(storage, fetch, now) {
     if (path.indexOf('/v1/code/aibo/') === 0 || path.indexOf('/v1/code/channels/') === 0) {
       headers['anthropic-client-app'] = 'com.anthropic.aibo.web';
     }
+    if (path === PERFORM_ACTION) {
+      headers['Content-Type'] = 'application/json';
+      headers['connect-protocol-version'] = '1';
+      headers['anthropic-client-platform'] = 'web_claude_ai';
+      headers['x-organization-uuid'] = state.org;
+    }
     if (path.endsWith('/completion')) headers.Accept = 'text/event-stream';
     var response;
     // Org, chat, session and server ids identify the user's chats and connectors.
@@ -375,6 +384,7 @@ function createService(storage, fetch, now) {
         var conflict = PluginError('PLUGIN_UNAVAILABLE', 'Claude chat conflict (HTTP 409, ' + reason +
           '). Check the chat in Claude before resending. For a separate conversation, say “Claude, new chat …”. Please do not automatically retry.');
         conflict.chatConflictReason = reason;
+        conflict.chatUpgraded = info.errType === UPGRADED || info.errCode === UPGRADED;
         throw conflict;
       }
       throw PluginError('PLUGIN_UNAVAILABLE', 'Claude reported a session conflict (HTTP 409). Read the session to check its current state before sending again; do not automatically retry.');
@@ -710,6 +720,24 @@ function createService(storage, fetch, now) {
     })[0];
     return turn ? turn.uuid : null;
   }
+  // Posts one human turn to an upgraded chat and returns its id, or throws uncertain(). Claude continues its own
+  // current leaf and uses the chat's own tools and model. HTTP 200 only means the action was received (a rejection
+  // is reported on a stream CoreApp's fetch can't read), so the turn must show up in the chat.
+  async function postUpgradedChat(state, chatId, text, deadline) {
+    var id = requestId();
+    await call(state, 'POST', PERFORM_ACTION, {
+      header: { conversationId: chatId, mutationId: { sessionId: 'sess_' + requestId().replace(/-/g, ''), version: '1' } },
+      sendMessage: { messageId: id, assistantMessageId: requestId(), text: text, timezone: timeZone(), locale: 'en-US' },
+    }, true);
+    var until = Math.min(now() + TURN_WAIT_MS, deadline);
+    try {
+      for (var reads = 0; reads < TURN_READS && (reads === 0 || now() < until); reads++) {
+        var chat = await detail(state, sessionRef('chat:' + chatId));
+        if (Array.isArray(chat.chat_messages) && chat.chat_messages.some(function (m) { return m && m.uuid === id; })) return id;
+      }
+    } catch (_) { /* A failed read cannot establish delivery. */ }
+    throw uncertain();
+  }
   // Posts one human turn under [parent] and returns the delivered message id, or throws uncertain().
   async function completeChat(state, chatId, data, parent, text, toolsData, deadline) {
     var id = requestId(), assistantId = requestId();
@@ -740,6 +768,8 @@ function createService(storage, fetch, now) {
     } catch (_) { /* A failed read (a rate limit included) stops reading; the reply decides. */ }
     try { await posted; }
     catch (error) {
+      // This refusal means Claude saved nothing, so sending the message the other way can't duplicate it.
+      if (error.chatUpgraded) return postUpgradedChat(state, chatId, text, deadline);
       // Record diagnostics only after the POST has rejected, so a polling read cannot mask it.
       if (error.chatConflictReason) {
         try {
@@ -813,9 +843,14 @@ function createService(storage, fetch, now) {
         message_id: messageId, url: ORIGIN + '/chat/' + chat.uuid,
         semanticResult: messageSent('Claude', 'chat:' + chat.uuid, text) };
     }
-    // Connector discovery can take seconds. Read the current branch after it finishes.
-    var existingTools = ref.kind === 'chat' ? await fetchToolsData(state) : null;
-    var data = await detail(state, ref), id = requestId();
+    var data = await detail(state, ref), id = requestId(), existingTools = null;
+    var upgraded = ref.kind === 'chat' && data.workspace_upgraded === true;
+    if (ref.kind === 'chat' && !upgraded) {
+      // Connector discovery can take seconds. Read the current branch again after it finishes.
+      existingTools = await fetchToolsData(state);
+      data = await detail(state, ref);
+      upgraded = data.workspace_upgraded === true;
+    }
     if (ref.kind === 'duet') {
       var response;
       try {
@@ -844,7 +879,8 @@ function createService(storage, fetch, now) {
       var empty = Array.isArray(data.chat_messages) && data.chat_messages.length === 0;
       var branch = empty ? null : chatBranch(data);
       if (data.is_streaming || (branch && branch.messages[branch.messages.length - 1].sender !== 'assistant')) throw invalid('Wait for Claude to finish the current reply before sending.');
-      id = await completeChat(state, ref.id, data, branch ? branch.leaf : ROOT_MESSAGE, text, existingTools, deadline);
+      id = upgraded ? await postUpgradedChat(state, ref.id, text, deadline)
+        : await completeChat(state, ref.id, data, branch ? branch.leaf : ROOT_MESSAGE, text, existingTools, deadline);
     }
     var title = (ref.kind === 'chat' ? data.name : data.title) || 'Untitled';
     return { text: 'Message submitted to Claude: ' + title + '.',

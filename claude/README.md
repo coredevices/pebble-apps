@@ -181,7 +181,17 @@ Claude Code only when the plugin was already sending to a default Code session.
   retries. Code's event POST returns a separate acknowledgment without waiting for generation.
 - Empty chats without a verifiable current leaf and chats with an unfinished human turn are
   rejected; open/finish them in Claude before using this plugin.
-- HTTP 409 conflicts require inspecting the chat before another send; they are never retried.
+- Upgraded chats (`workspace_upgraded: true` in the chat detail) refuse `/completion` with HTTP 409
+  `conversation_upgraded`. Messages go to
+  `POST /claudeai-rpc/anthropic.bard.api.v1alpha.ConversationService/PerformAction` as JSON
+  `{header:{conversationId, mutationId:{sessionId, version}}, sendMessage:{messageId, assistantMessageId, text, timezone, locale}}`.
+  Claude continues the chat's current leaf with its own tools and model. HTTP 200 only means the action was
+  received, so the send is confirmed once `messageId` appears in the chat detail, and is otherwise
+  **uncertain delivery**. When the flag is missing, the `conversation_upgraded` refusal leads to the same
+  request; that refusal saves nothing, so the message can't be sent twice.
+  Verified December 24, 2026 in a signed-in browser: the same request to an upgraded chat returned 200 and
+  the message was in the chat detail about 1 s later. Sending from the Pebble app is not yet verified.
+- Other HTTP 409 conflicts require inspecting the chat before another send; they are never retried.
 - Code sending and physical Android/iOS networking are not yet live-verified. Browser success does
   not establish that native networking will pass Cloudflare.
 

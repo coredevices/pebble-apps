@@ -181,6 +181,7 @@ function deviceFrom(instance) {
     room: text(p.room) || 'Unassigned',
     kind: kindOf(text(p.type), caps),
     caps: caps,
+    order: num(p.sort_order) || Infinity,
     favorite: mock ? favorites().indexOf(instance.instanceId) >= 0 : bool(p.favorite),
     invertSelection: bool(p.invert_selection) === true,
     hasState: p.online != null || p.on != null || p.locked != null || p.setpoint != null || p.setpoint_low != null,
@@ -300,7 +301,7 @@ function onDevices(instances) {
     if (override && (override.settled || d.favorite === override.on)) delete favOverride[d.id];
     return d;
   }).sort(function (a, b) {
-    return a.room.localeCompare(b.room) || a.name.localeCompare(b.name);
+    return a.room.localeCompare(b.room) || a.order - b.order || a.name.localeCompare(b.name);
   });
   sendRows(false);
 }

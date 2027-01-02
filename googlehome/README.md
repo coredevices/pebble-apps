@@ -12,6 +12,15 @@ The same pbw is a watchapp for emery, flint and gabbro. By default it lists ever
 one section per room, each row with an icon, name and state (on/off and brightness, lock state,
 thermostat temperature and mode, Offline).
 
+In settings, hold and slide the **≡** handle with a finger or mouse, or focus it and press
+Up or Down. Devices (including linked Scenes) move within their room. Favorites follow the
+same room and device order. **Automations** sorts household routines in settings and the
+`home/automation` source. The watch lists devices and Scenes only.
+
+Each list saves its order by ID, so renaming an item keeps its place. Missing IDs are ignored.
+New items follow saved items alphabetically within their group. **Reset device order** restores
+room then name order. **Reset automation order** restores name order.
+
 Enable **Hide non-favorites on watch** under **Favorites** in plugin settings to show only starred
 devices. The watch applies its 48-device limit after filtering. If you remove the last favorite,
 star a device in settings or turn the filter off to see all devices again.
@@ -161,5 +170,5 @@ Run an existing manually-runnable Google Home household automation by name. This
 Read by Index and agents; `instanceId` values in the functions above come from these.
 
 - `home/home`: name, id
-- `home/device`: name, room, type, capabilities, favorite (shown first on the watch), hide_non_favorites (watch preference), invert_selection, online, on, brightness, color_temperature, volume, muted, locked, thermostat_mode, setpoint, setpoint_low, setpoint_high (Heat·Cool range), ambient_temperature
+- `home/device`: name, room, type, capabilities, favorite (shown first on the watch), sort_order (optional saved position), hide_non_favorites (watch preference), invert_selection, online, on, brightness, color_temperature, volume, muted, locked, thermostat_mode, setpoint, setpoint_low, setpoint_high (Heat·Cool range), ambient_temperature
 - `home/automation`: name, manually_runnable, starters, actions

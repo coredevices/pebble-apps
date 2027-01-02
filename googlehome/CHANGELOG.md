@@ -1,3 +1,7 @@
+## 0.2.12
+
+- Hold and slide devices and Scenes within each room in settings to change their watch order. Household automations have their own sortable list.
+
 ## 0.2.10
 
 - Turn on Invert selection in Google Home settings to show selected devices and controls in black on white.

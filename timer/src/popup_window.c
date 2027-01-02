@@ -165,10 +165,8 @@ static void layers_center_in_window(PopupWindow *popup_window) {
   } else {
     layer_frame.origin.x = window_frame.size.w / 2 - pdc_frame.w / 2;
   }
-  layer_frame.origin.y = window_frame.size.h / 2 - pdc_frame.h / 2;
+  layer_frame.origin.y = DIALOG_ICON_TOP;
   layer_set_frame(popup_window->layer, layer_frame);
-  // the graphic is centred, so where it ends depends on the screen height. The title follows it
-  const int16_t text_origin_y = layer_frame.origin.y + pdc_frame.h + 1;
 #else
   // change layer size based on image size, to center image
   GRect image_frame = gbitmap_get_bounds(popup_window->image);
@@ -179,18 +177,13 @@ static void layers_center_in_window(PopupWindow *popup_window) {
   } else {
     layer_frame.origin.x = window_frame.size.w / 2 - image_frame.size.w / 2;
   }
-  layer_frame.origin.y = window_frame.size.h / 2 - image_frame.size.h / 2 - 7;
+  // these images are smaller than the dialog's icon, so center them in its place
+  layer_frame.origin.y = DIALOG_ICON_TOP + (DIALOG_ICON_SIZE - image_frame.size.h) / 2;
   layer_set_frame(popup_window->layer, layer_frame);
 #endif
 
   // center the text layer
   GRect text_frame = layer_get_frame(text_layer_get_layer(popup_window->text));
-#ifndef PBL_PLATFORM_APLITE
-  text_frame.origin.y = text_origin_y;
-  if (window_frame.size.h > 180 && text_origin_y < window_frame.size.h) {
-    text_frame.size.h = window_frame.size.h - text_origin_y;
-  }
-#endif
   text_frame.size.w = layer_get_bounds(window_get_root_layer(popup_window->window)).size.w -
     ((popup_window->action_visible) ? horiz_off : 0);
   layer_set_frame(text_layer_get_layer(popup_window->text), text_frame);
@@ -335,15 +328,8 @@ static void prv_window_load(Window* window){
   layer_set_update_proc(popup_window->layer, layer_update_proc);
   layer_add_child(root, popup_window->layer);
   // text
-#ifndef PBL_PLATFORM_APLITE
-  const int text_layer_origin_y = 125;
-#else
-  const int text_layer_origin_y = 110;
-#endif
-  popup_window->text = text_layer_create(GRect(0, text_layer_origin_y, bounds.size.w, 36));
-  // the taller displays have denser pixels, 18pt reads too small
-  text_layer_set_font(popup_window->text, fonts_get_system_font(
-    bounds.size.h > 180 ? FONT_KEY_GOTHIC_24_BOLD : FONT_KEY_GOTHIC_18_BOLD));
+  popup_window->text = text_layer_create(GRect(0, DIALOG_TEXT_Y, bounds.size.w, 36));
+  text_layer_set_font(popup_window->text, fonts_get_system_font(DIALOG_FONT));
   text_layer_set_text_alignment(popup_window->text, GTextAlignmentCenter);
   text_layer_set_background_color(popup_window->text, GColorClear);
   text_layer_set_text(popup_window->text, popup_window->title);

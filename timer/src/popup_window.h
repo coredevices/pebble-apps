@@ -47,7 +47,28 @@
 #include <pebble.h>
 #include "countdown_timer.h"
 
-// only these watches have a speaker
+// Layout of the PebbleOS confirmation dialog (simple_dialog.c) with one line of
+// text: the top of its 80px icon, the top of its text, and the text's font
+#if defined(PBL_PLATFORM_EMERY)
+#define DIALOG_ICON_TOP 55
+#define DIALOG_TEXT_Y 150
+#define DIALOG_FONT FONT_KEY_GOTHIC_28
+#elif defined(PBL_PLATFORM_GABBRO)
+#define DIALOG_ICON_TOP 71
+#define DIALOG_TEXT_Y 158
+#define DIALOG_FONT FONT_KEY_GOTHIC_28
+#elif defined(PBL_PLATFORM_CHALK)
+#define DIALOG_ICON_TOP 35
+#define DIALOG_TEXT_Y 116
+#define DIALOG_FONT FONT_KEY_GOTHIC_24_BOLD
+#else
+#define DIALOG_ICON_TOP 31
+#define DIALOG_TEXT_Y 114
+#define DIALOG_FONT FONT_KEY_GOTHIC_24_BOLD
+#endif
+#define DIALOG_ICON_SIZE 80
+
+// Watches with speakers
 #if defined(PBL_PLATFORM_FLINT) || defined(PBL_PLATFORM_EMERY)
 #define TIMER_HAS_SPEAKER
 #endif

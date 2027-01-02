@@ -21,7 +21,17 @@
 
 #include <pebble.h>
 #include "menu_window.h"
+#include "popup_window.h"
 #include "countdown_timer.h"
+
+// Moves "No Timers" away from where the popup titles sit
+#if defined(PBL_PLATFORM_CHALK)
+#define NO_TIMERS_OFFSET_Y 14
+#elif defined(PBL_PLATFORM_GABBRO)
+#define NO_TIMERS_OFFSET_Y 32
+#else
+#define NO_TIMERS_OFFSET_Y 0
+#endif
 
 // Constants
 #ifdef PBL_ROUND
@@ -170,7 +180,7 @@ static void menu_draw_row_callback(GContext* ctx, const Layer *cell_layer, MenuI
     menu_cell_draw(ctx, cell_layer, "+", NULL, 0, fonts_get_system_font(FONT_KEY_GOTHIC_28),
       true, GColorBlack, GColorWhite);
   } else if (cell_index->row > menu_window->callbacks.get_timer_count(context)) {
-    char *title = menu_window->callbacks.get_sound_enabled(context) ? "Sound: On" : "Sound: Off";
+    char *title = menu_window->callbacks.get_sound_enabled(context) ? "Sound On" : "Sound Off";
     menu_cell_draw(ctx, cell_layer, title, NULL, 0, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
       true, GColorBlack, GColorWhite);
   } else {
@@ -251,16 +261,10 @@ static MenuWindow *menu_window_init(MenuWindow *menu_window,
     });
     menu_layer_set_click_config_onto_window(menu_window->menu, menu_window->window);
     layer_add_child(root, menu_layer_get_layer(menu_window->menu));
-    // create text layer
-#ifdef PBL_ROUND
-    menu_window->text = text_layer_create(GRect(0, 129, bounds.size.w, 20));
-#else
-    // sits near the bottom, below the sound row, when there is one
-    int16_t text_y = menu_window_callbacks.get_sound_enabled ? bounds.size.h - 30 : 85;
-    menu_window->text = text_layer_create(GRect(0, text_y, bounds.size.w, 20));
-#endif
+    // create text layer, placed relative to the "Timer Deleted" popup title
+    menu_window->text = text_layer_create(GRect(0, DIALOG_TEXT_Y + NO_TIMERS_OFFSET_Y, bounds.size.w, 36));
     text_layer_set_text(menu_window->text, "No Timers");
-    text_layer_set_font(menu_window->text, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD));
+    text_layer_set_font(menu_window->text, fonts_get_system_font(DIALOG_FONT));
     text_layer_set_text_alignment(menu_window->text, GTextAlignmentCenter);
     text_layer_set_background_color(menu_window->text, GColorClear);
     layer_add_child(root, text_layer_get_layer(menu_window->text));
